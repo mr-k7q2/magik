@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '1.0.0';
+const VERSION = '1.1.0';
 
 // ---------- stages (interior 11 x 15; border walls are added) ----------
 // . floor  X blue crystal (unbreakable)  o amber crystal (breakable)  P player
@@ -37,7 +37,7 @@ const PLAYER = {speed:2.7, maxB:5, bs:4.6, bounce:1, bombs:2, cd:0.16, hitR:0.24
 const ENEMY_HIT_R = 0.34, BODY_R = 0.31, CORE_R = 0.07, BOMB_R = 1.75;
 
 // ---------- assets ----------
-const ASSETS = ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid','floorA','floorB','floorC','wallA','wallB','amberA','amberB','amberC','orb','bomb','boom','starBig','starS'];
+const ASSETS = ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid','floorA','floorB','floorC','wallA','wallB','amberA','amberB','amberC','orb','bomb','boom','starBig','starS','broom'];
 const IMG = {};
 function loadAssets(onProg){
   let done = 0;
@@ -122,7 +122,7 @@ function buildStage(i){
 function makeWizard(s){
   const w = {id: nextId++, kind: s.kind, type: s.type || 'player', x: s.x, y: s.y, sx: s.x, sy: s.y, alive: true, dying: -1,
     cd: 0.6 + rng(0.8), bulletsOut: 0, bombsOut: 0, face: 1, phase: 0, moving: 0, think: rng(0.3), path: [], goal: null,
-    goalTimer: 0, fireFlash: 0, recoil: 0, bombCd: 2 + rng(2), flee: 0, fleeFrom: null, key: s.key, vx: 0, vy: 0, seen: 0};
+    goalTimer: 0, fireFlash: 0, recoil: 0, rx: s.x, ry: s.y, tilt: 0, bombCd: 2 + rng(2), flee: 0, fleeFrom: null, key: s.key, vx: 0, vy: 0, seen: 0};
   if (s.kind === 'player') { w.hitR = PLAYER.hitR; w.def = null; w.cd = 0; }
   else { w.def = TYPES[s.type]; w.hitR = ENEMY_HIT_R; }
   return w;
@@ -321,8 +321,9 @@ function puff(x, y, n, s){
 }
 function spark(x, y){ for (let i = 0; i < 3; i++) parts.push({k:'spark', x, y, vx: rng(-2, 2), vy: rng(-2, 2), t: 0, life: 0.25}); }
 function poofDeath(w){
-  for (let i = 0; i < 7; i++){ const a = i / 7 * Math.PI * 2; parts.push({k:'smoke', x: w.x + Math.cos(a) * 0.25, y: w.y - 0.4 + Math.sin(a) * 0.2, vx: Math.cos(a) * 1.1, vy: Math.sin(a) * 0.8 - 0.4, t: 0, life: rng(0.6, 0.9), s: rng(0.35, 0.55)}); }
-  for (let i = 0; i < 6; i++){ const a = rng(Math.PI * 2); parts.push({k:'star', x: w.x, y: w.y - 0.5, vx: Math.cos(a) * rng(1.5, 3), vy: Math.sin(a) * rng(1.5, 3) - 1.5, t: 0, life: rng(0.7, 1.0), rot: rng(6), vr: rng(-8, 8), s: rng(0.22, 0.4)}); }
+  parts.push({k:'broom', x: w.rx, y: w.ry, face: w.face, t: 0, life: 1.0, vr: w.face * rng(2, 4)});
+  for (let i = 0; i < 7; i++){ const a = i / 7 * Math.PI * 2; parts.push({k:'smoke', x: w.rx + Math.cos(a) * 0.25, y: w.ry - 0.85 + Math.sin(a) * 0.2, vx: Math.cos(a) * 1.1, vy: Math.sin(a) * 0.8 - 0.4, t: 0, life: rng(0.6, 0.9), s: rng(0.35, 0.55)}); }
+  for (let i = 0; i < 6; i++){ const a = rng(Math.PI * 2); parts.push({k:'star', x: w.rx, y: w.ry - 0.9, vx: Math.cos(a) * rng(1.5, 3), vy: Math.sin(a) * rng(1.5, 3) - 1.5, t: 0, life: rng(0.7, 1.0), rot: rng(6), vr: rng(-8, 8), s: rng(0.22, 0.4)}); }
   marks.push({x: w.x, y: w.y, s: 0.8, k: w.kind === 'player' ? 'pstar' : 'star', rot: rng(6)});
 }
 
@@ -562,6 +563,12 @@ function update(dt){
   simTime += dt;
   for (const w of wizards){ w.fireFlash = Math.max(0, w.fireFlash - dt); w.recoil = Math.max(0, w.recoil - dt * 6); }
   shake = Math.max(0, shake - dt);
+  for (const w of wizards){
+    const k = 1 - Math.exp(-dt * 8);
+    w.rx += (w.x - w.rx) * k; w.ry += (w.y - w.ry) * k;
+    const lean = clamp((w.x - w.rx) * 0.75, -0.2, 0.2);
+    w.tilt += (lean - w.tilt) * (1 - Math.exp(-dt * 5));
+  }
   for (const p of parts) p.t += dt;
   parts = parts.filter(p => p.t < p.life);
   for (const w of wizards){ if (!w.alive && w.dying >= 0){ const before = w.dying; w.dying += dt; if (before < 0.22 && w.dying >= 0.22) poofDeath(w); } }
@@ -685,7 +692,9 @@ function render(){
 function drawRing(w){
   if (w.kind === 'enemy' && w.def.invis && w.fireFlash <= 0) return;
   const x = sx(w.x), y = sy(w.y);
-  ctx.fillStyle = 'rgba(0,0,0,0.38)'; ctx.beginPath(); ctx.ellipse(x, y, T * 0.38, T * 0.2, 0, 0, 7); ctx.fill();
+  const up = (Math.sin(Math.floor(simTime * 12) / 12 * 1.9 + w.id * 1.7) + 1) / 2; // matches the float bob
+  const shs = 1 - up * 0.12;
+  ctx.fillStyle = `rgba(0,0,0,${0.42 - up * 0.08})`; ctx.beginPath(); ctx.ellipse(x, y, T * 0.4 * shs, T * 0.2 * shs, 0, 0, 7); ctx.fill();
   const r = w.hitR * T;
   ctx.lineWidth = Math.max(2, T * 0.07);
   ctx.strokeStyle = w.kind === 'player' ? '#ffd75e' : '#ff6b6b';
@@ -723,33 +732,28 @@ function drawWall(cx, cy){
 
 function drawActor(a, frame){
   if (a.k === 'b') return drawBomb(a.o, frame);
-  const w = a.o, im = spriteFor(w);
-  const q = frame + w.id * 7; // per-actor stop-motion jitter seed
+  const w = a.o, im = spriteFor(w), bm = IMG.broom;
+  const q = frame + w.id * 7;               // per-actor stop-motion jitter seed
+  const tq = Math.floor(simTime * 12) / 12; // stop-motion clock (12 fps)
   const h = T * 1.72, wd = h * im.width / im.height;
-  let hop = 0, scx = 1, scy = 1, rot = (hash(q) - 0.5) * 0.045;
-  // hop while moving (sampled at 12fps)
-  if (w.moving > 0.05){
-    const ph = Math.floor(w.phase * 6) / 6; // quantize the hop curve too
-    const s = Math.abs(Math.sin(ph * Math.PI));
-    hop = s * T * 0.2 * w.moving;
-    const land = 1 - s;
-    scy = 1 + 0.06 * s - 0.12 * Math.pow(land, 6) * w.moving; scx = 2 - scy;
-  } else {
-    const b = Math.sin(Math.floor(simTime * 4) / 4 * Math.PI * 1.2 + w.id) * 0.025;
-    scy = 1 + b; scx = 1 - b;
-  }
+  const bw = T * 1.4, bh = bw * bm.height / bm.width;
+  // slow float up and down; the ground ring stays put
+  const lift = T * 0.44 + Math.sin(tq * 1.9 + w.id * 1.7) * T * 0.07;
+  let rot = w.tilt + (hash(q) - 0.5) * 0.025, scx = 1, scy = 1;
+  const br = Math.sin(tq * 1.9 + w.id * 1.7 + 1.3) * 0.014; scy += br; scx -= br;
   if (w.recoil > 0){ scy -= 0.1 * w.recoil; scx += 0.1 * w.recoil; }
-  let alpha = 1;
-  if (!w.alive){ const t = w.dying / 0.22; scy = 1 - 0.75 * t; scx = 1 + 0.45 * t; rot = 0; }
+  let alpha = 1, drop = 0;
+  if (!w.alive){ const t = w.dying / 0.22; scy = 1 - 0.75 * t; scx = 1 + 0.45 * t; rot = 0; drop = t * T * 0.15; }
   if (w.kind === 'enemy' && w.def.invis){
     alpha = w.fireFlash > 0 ? 0.35 + w.fireFlash : (!w.alive ? 1 : 0.05 + (hash(q) < 0.08 ? 0.12 : 0));
   }
   ctx.save();
   ctx.globalAlpha = Math.min(1, alpha);
-  ctx.translate(sx(w.x), sy(w.y) + T * 0.16 - hop);
+  ctx.translate(sx(w.rx), sy(w.ry) - lift + drop);
   ctx.rotate(rot);
+  if (w.alive){ ctx.save(); ctx.scale(w.face, 1); ctx.drawImage(w.def && w.def.sprite === 'shadow' ? BROOM_DARK : bm, -bw * 0.55, -bh * 0.5, bw, bh); ctx.restore(); }
   ctx.scale(scx * w.face, scy);
-  ctx.drawImage(im, -wd / 2, -h, wd, h);
+  ctx.drawImage(im, -wd / 2, -h + bh * 0.06, wd, h);
   ctx.restore();
 }
 
@@ -769,7 +773,7 @@ function drawBomb(b, frame){
   }
 }
 
-let ORB_ENEMY = null;
+let ORB_ENEMY = null, BROOM_DARK = null;
 function drawBullet(b){
   const x = sx(b.x), y = sy(b.y) - T * 0.3;
   for (let i = 0; i < b.trail.length; i += 2){
@@ -813,6 +817,11 @@ function drawPart(p, frame){
     const s = T * p.s;
     ctx.save(); ctx.globalAlpha = 1 - k; ctx.translate(x, y); ctx.rotate(p.rot + p.vr * t);
     ctx.drawImage(IMG.amberB, -s / 2, -s / 2, s, s); ctx.restore();
+  } else if (p.k === 'broom'){
+    const lift = Math.max(0, T * 0.44 - 3.2 * t * t * T), bw = T * 1.4, bh = bw * IMG.broom.height / IMG.broom.width;
+    ctx.save(); ctx.globalAlpha = 1 - Math.max(0, (k - 0.6) / 0.4);
+    ctx.translate(sx(p.x), sy(p.y) - lift); ctx.rotate(lift > 0 ? p.vr * t : p.vr * 0.35); ctx.scale(p.face, 1);
+    ctx.drawImage(IMG.broom, -bw * 0.55, -bh * 0.5, bw, bh); ctx.restore();
   } else if (p.k === 'spark'){
     ctx.fillStyle = `rgba(200,230,255,${1 - k})`;
     ctx.beginPath(); ctx.arc(sx(p.x + p.vx * t), sy(p.y + p.vy * t) - T * 0.3, T * 0.05, 0, 7); ctx.fill();
@@ -833,14 +842,20 @@ function updateHUD(){
   if (player){ const left = PLAYER.bombs - player.bombsOut; $('bombCount').textContent = left; bombBtn.classList.toggle('empty', left <= 0); }
 }
 
+function rider(src, k){
+  const d = document.createElement('div'); d.className = 'rider'; d.style.animationDelay = (-k * 0.37) + 's';
+  const c = document.createElement('img'); c.src = src; c.alt = '';
+  const b = document.createElement('img'); b.src = 'assets/broom.png'; b.alt = ''; b.className = 'br';
+  d.appendChild(c); d.appendChild(b); return d;
+}
 let cardTimer = 0, cardCb = null;
 function showCard(band, main, foes, btns, autoMs, cb){
   $('cardBand').textContent = band; $('cardMain').textContent = main;
   const f = $('cardFoes'); f.innerHTML = '';
   for (const fo of foes){
     const d = document.createElement('div'); d.className = 'foe';
-    const im = document.createElement('img'); im.src = fo.sprite === 'shadow' ? 'assets/hero.png' : 'assets/' + fo.sprite + '.png'; im.alt = '';
-    if (fo.sprite === 'shadow') im.style.filter = 'brightness(.35) saturate(.4)';
+    const im = rider(fo.sprite === 'shadow' ? 'assets/hero.png' : 'assets/' + fo.sprite + '.png', f.children.length);
+    if (fo.sprite === 'shadow') im.firstChild.style.filter = 'brightness(.35) saturate(.4)';
     d.appendChild(im); d.appendChild(document.createTextNode(fo.name + (fo.count > 1 ? ' ×' + fo.count : '')));
     const sm = document.createElement('small'); sm.textContent = fo.note; d.appendChild(sm); f.appendChild(d);
   }
@@ -898,8 +913,9 @@ window.addEventListener('resize', () => { if (grid.length) layout(); });
 loadAssets((d, n) => { $('btnStart').textContent = `よみこみ中… ${Math.round(d / n * 100)}%`; }).then(() => {
   IMG.shadow = tinted(IMG.hero, 'rgba(46,24,72,0.68)');
   ORB_ENEMY = tinted(IMG.orb, 'rgba(255,70,120,0.5)');
+  BROOM_DARK = tinted(IMG.broom, 'rgba(46,24,72,0.55)');
   const lu = $('lineup');
-  for (const n of ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid']){ const i = document.createElement('img'); i.src = 'assets/' + n + '.png'; i.alt = ''; lu.appendChild(i); }
+  ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid'].forEach((n, k) => lu.appendChild(rider('assets/' + n + '.png', k)));
   $('btnStart').disabled = false; $('btnStart').textContent = 'スタート';
   $('best').textContent = best ? `ベスト ${best}` : '';
   requestAnimationFrame(loop);
