@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '1.1.0';
+const VERSION = '1.2.0';
 
 // ---------- stages (interior 11 x 15; border walls are added) ----------
 // . floor  X blue crystal (unbreakable)  o amber crystal (breakable)  P player
@@ -730,15 +730,49 @@ function drawWall(cx, cy){
   }
 }
 
+// Side-saddle composite (stopgap until real riding art): the broom crosses the hips,
+// the legs are shortened and swung to one side behind the broom.
+// HIP = where the waist/hips are, as a fraction of the sprite's height from the top.
+const HIP = {hero:0.64, apprentice:0.66, mushroom:0.63, sniper:0.66, bomber:0.64, stealth:0.66, dodger:0.62, rapid:0.66, shadow:0.64};
+const LEG = {}; // lower part of each sprite, faded out so the feet vanish behind the broom
+function legCanvas(im, key){
+  if (LEG[key]) return LEG[key];
+  const hipPx = Math.round(im.height * (HIP[key] || 0.65)), lh = im.height - hipPx;
+  const c = document.createElement('canvas'); c.width = im.width; c.height = lh;
+  const x = c.getContext('2d'); x.drawImage(im, 0, hipPx, im.width, lh, 0, 0, im.width, lh);
+  x.globalCompositeOperation = 'destination-in';
+  const g = x.createLinearGradient(0, 0, 0, lh); g.addColorStop(0, '#000'); g.addColorStop(0.28, '#000'); g.addColorStop(0.5, 'rgba(0,0,0,0)');
+  x.fillStyle = g; x.fillRect(0, 0, im.width, lh);
+  return LEG[key] = c;
+}
+function drawRider(c, im, key, bm, h, face, scx, scy){
+  const iw = im.width, ih = im.height, wd = h * iw / ih;
+  const hip = HIP[key] || 0.65, hipPx = ih * hip, upH = h * hip, loH = h * (1 - hip);
+  const bw = h * 0.86, bh = bw * bm.height / bm.width;
+  const sit = h * 0.05; // hip line sits a little below the stick
+  c.save(); c.scale(scx * face, scy);
+  // legs: squashed and swung forward-sideways, behind everything
+  c.save(); c.translate(0, sit - 1); c.transform(1, 0, 0.55, 1, 0, 0);
+  c.drawImage(legCanvas(im, key), -wd / 2, 0, wd, loH * 0.62);
+  c.restore();
+  // upper body down to the hips
+  c.drawImage(im, 0, 0, iw, hipPx, -wd / 2, sit - upH, wd, upH);
+  c.restore();
+  // broom across the lap, in front
+  c.save(); c.scale(face, 1);
+  c.drawImage(bm, -bw * 0.58, -bh * 0.62, bw, bh * 1.25);
+  c.restore();
+}
+
 function drawActor(a, frame){
   if (a.k === 'b') return drawBomb(a.o, frame);
-  const w = a.o, im = spriteFor(w), bm = IMG.broom;
+  const w = a.o, im = spriteFor(w);
+  const key = w.kind === 'player' ? 'hero' : w.def.sprite;
   const q = frame + w.id * 7;               // per-actor stop-motion jitter seed
   const tq = Math.floor(simTime * 12) / 12; // stop-motion clock (12 fps)
-  const h = T * 1.72, wd = h * im.width / im.height;
-  const bw = T * 1.4, bh = bw * bm.height / bm.width;
+  const h = T * 1.72;
   // slow float up and down; the ground ring stays put
-  const lift = T * 0.44 + Math.sin(tq * 1.9 + w.id * 1.7) * T * 0.07;
+  const lift = T * 0.5 + Math.sin(tq * 1.9 + w.id * 1.7) * T * 0.07;
   let rot = w.tilt + (hash(q) - 0.5) * 0.025, scx = 1, scy = 1;
   const br = Math.sin(tq * 1.9 + w.id * 1.7 + 1.3) * 0.014; scy += br; scx -= br;
   if (w.recoil > 0){ scy -= 0.1 * w.recoil; scx += 0.1 * w.recoil; }
@@ -751,9 +785,8 @@ function drawActor(a, frame){
   ctx.globalAlpha = Math.min(1, alpha);
   ctx.translate(sx(w.rx), sy(w.ry) - lift + drop);
   ctx.rotate(rot);
-  if (w.alive){ ctx.save(); ctx.scale(w.face, 1); ctx.drawImage(w.def && w.def.sprite === 'shadow' ? BROOM_DARK : bm, -bw * 0.55, -bh * 0.5, bw, bh); ctx.restore(); }
-  ctx.scale(scx * w.face, scy);
-  ctx.drawImage(im, -wd / 2, -h + bh * 0.06, wd, h);
+  if (w.alive) drawRider(ctx, im, key, key === 'shadow' ? BROOM_DARK : IMG.broom, h, w.face, scx, scy);
+  else { const wd = h * im.width / im.height; ctx.scale(scx * w.face, scy); ctx.drawImage(im, 0, 0, im.width, im.height * HIP[key], -wd / 2, h * 0.05 - h * HIP[key], wd, h * HIP[key]); }
   ctx.restore();
 }
 
@@ -818,7 +851,7 @@ function drawPart(p, frame){
     ctx.save(); ctx.globalAlpha = 1 - k; ctx.translate(x, y); ctx.rotate(p.rot + p.vr * t);
     ctx.drawImage(IMG.amberB, -s / 2, -s / 2, s, s); ctx.restore();
   } else if (p.k === 'broom'){
-    const lift = Math.max(0, T * 0.44 - 3.2 * t * t * T), bw = T * 1.4, bh = bw * IMG.broom.height / IMG.broom.width;
+    const lift = Math.max(0, T * 0.5 - 3.2 * t * t * T), bw = T * 1.48, bh = bw * IMG.broom.height / IMG.broom.width;
     ctx.save(); ctx.globalAlpha = 1 - Math.max(0, (k - 0.6) / 0.4);
     ctx.translate(sx(p.x), sy(p.y) - lift); ctx.rotate(lift > 0 ? p.vr * t : p.vr * 0.35); ctx.scale(p.face, 1);
     ctx.drawImage(IMG.broom, -bw * 0.55, -bh * 0.5, bw, bh); ctx.restore();
@@ -842,11 +875,19 @@ function updateHUD(){
   if (player){ const left = PLAYER.bombs - player.bombsOut; $('bombCount').textContent = left; bombBtn.classList.toggle('empty', left <= 0); }
 }
 
-function rider(src, k){
+const RIDER_URL = {};
+function riderURL(key){
+  if (RIDER_URL[key]) return RIDER_URL[key];
+  const im = key === 'shadow' ? IMG.shadow : IMG[key], h = 180;
+  const c = document.createElement('canvas'); c.width = 200; c.height = 200;
+  const x = c.getContext('2d'); x.translate(96, 140);
+  drawRider(x, im, key, key === 'shadow' ? BROOM_DARK : IMG.broom, h, 1, 1, 1);
+  return RIDER_URL[key] = c.toDataURL('image/png');
+}
+function rider(key, k){
   const d = document.createElement('div'); d.className = 'rider'; d.style.animationDelay = (-k * 0.37) + 's';
-  const c = document.createElement('img'); c.src = src; c.alt = '';
-  const b = document.createElement('img'); b.src = 'assets/broom.png'; b.alt = ''; b.className = 'br';
-  d.appendChild(c); d.appendChild(b); return d;
+  const c = document.createElement('img'); c.src = riderURL(key); c.alt = '';
+  d.appendChild(c); return d;
 }
 let cardTimer = 0, cardCb = null;
 function showCard(band, main, foes, btns, autoMs, cb){
@@ -854,9 +895,7 @@ function showCard(band, main, foes, btns, autoMs, cb){
   const f = $('cardFoes'); f.innerHTML = '';
   for (const fo of foes){
     const d = document.createElement('div'); d.className = 'foe';
-    const im = rider(fo.sprite === 'shadow' ? 'assets/hero.png' : 'assets/' + fo.sprite + '.png', f.children.length);
-    if (fo.sprite === 'shadow') im.firstChild.style.filter = 'brightness(.35) saturate(.4)';
-    d.appendChild(im); d.appendChild(document.createTextNode(fo.name + (fo.count > 1 ? ' ×' + fo.count : '')));
+    d.appendChild(rider(fo.sprite, f.children.length)); d.appendChild(document.createTextNode(fo.name + (fo.count > 1 ? ' ×' + fo.count : '')));
     const sm = document.createElement('small'); sm.textContent = fo.note; d.appendChild(sm); f.appendChild(d);
   }
   const b = $('cardBtns'); b.innerHTML = '';
@@ -915,7 +954,7 @@ loadAssets((d, n) => { $('btnStart').textContent = `よみこみ中… ${Math.ro
   ORB_ENEMY = tinted(IMG.orb, 'rgba(255,70,120,0.5)');
   BROOM_DARK = tinted(IMG.broom, 'rgba(46,24,72,0.55)');
   const lu = $('lineup');
-  ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid'].forEach((n, k) => lu.appendChild(rider('assets/' + n + '.png', k)));
+  ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid'].forEach((n, k) => lu.appendChild(rider(n, k)));
   $('btnStart').disabled = false; $('btnStart').textContent = 'スタート';
   $('best').textContent = best ? `ベスト ${best}` : '';
   requestAnimationFrame(loop);

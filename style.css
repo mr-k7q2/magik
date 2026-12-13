@@ -27,9 +27,8 @@ body{font-family:"Hiragino Maru Gothic ProN","Rounded Mplus 1c","M PLUS Rounded 
 .lineup{display:flex;align-items:flex-end;justify-content:center;gap:2px;max-width:min(560px,96vw);flex-wrap:wrap}
 .rider{position:relative;display:flex;flex-direction:column;align-items:center;animation:float 3.2s steps(24) infinite;filter:drop-shadow(0 10px 4px rgba(0,0,0,.45))}
 .rider img{display:block;width:auto}
-.rider img:first-child{height:var(--h)}
-.rider .br{height:calc(var(--h) * .19);width:auto;max-width:none;margin-top:calc(var(--h) * -.1);position:relative;z-index:-1}
-.lineup{--h:clamp(58px,13vw,92px)}
+.rider img{height:var(--h);width:var(--h)}
+.lineup{--h:clamp(70px,16vw,110px)}
 .lineup{gap:10px 14px;padding-bottom:6px}
 @keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-7px) rotate(2deg)}}
 @media (prefers-reduced-motion:reduce){.rider,.logo span{animation:none}}
@@ -47,7 +46,7 @@ body{font-family:"Hiragino Maru Gothic ProN","Rounded Mplus 1c","M PLUS Rounded 
 .cardmain{font-size:28px;font-weight:900;padding:12px 16px 4px;white-space:pre-line}
 .cardfoes{display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:6px 14px}
 .foe{display:flex;flex-direction:column;align-items:center;font-size:12px;font-weight:900}
-.foe{--h:60px}
+.foe{--h:76px}
 .foe .rider{margin-bottom:4px}
 .foe small{color:#8a5a3a;font-weight:700}
 .cardbtns{display:flex;flex-direction:column;gap:10px;align-items:center;padding:8px 16px 0}
