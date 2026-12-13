@@ -19,5 +19,7 @@ python3 tests/play.test.py              # Playwright: 全ステージを動か�
 ```
 
 ## 公開
-- GitHub Pages: Settings → Pages → Branch `main` / フォルダ `/docs`。Actions は使わない
+- GitHub Pages: `gh-pages` ブランチのルートを配信（`docs/` の中身を書き出したもの）。Actions は使わない
+- 公開のコマンド: `sh tools/publish.sh`（ステージのチェック → main を送る → docs/ を gh-pages に書き出して送る）
+- 公開URL: https://mr-k7q2.github.io/magik/
 - GitHub が使えなくなったとき: `docs/` フォルダをそのまま静的サイトとして置けば動く（例: Cloudflare Pages の直接アップロードに `docs/` を渡す）。ビルドは不要
