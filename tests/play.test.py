@@ -1,0 +1,89 @@
+import sys, json, time
+from playwright.sync_api import sync_playwright
+URL='http://localhost:8765/?debug'
+fails=[]
+def ok(c,m):
+    if not c: fails.append(m); print('FAIL',m)
+with sync_playwright() as p:
+    b=p.chromium.launch()
+    # ---- desktop ----
+    pg=b.new_page(viewport={'width':1280,'height':800})
+    errs=[]; pg.on('pageerror',lambda e: errs.append(str(e))); pg.on('console',lambda m: errs.append(m.text) if m.type=='error' else None)
+    pg.goto(URL); pg.wait_for_function("!document.getElementById('btnStart').disabled",timeout=15000)
+    pg.screenshot(path='/tmp/shot_title_desktop.png')
+    pg.click('#btnStart'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
+    pg.wait_for_timeout(1500)
+    pg.screenshot(path='/tmp/shot_play_desktop.png')
+    # simulate every stage headlessly with invincible player
+    res=pg.evaluate("""() => {
+      const mk=window.__mk; mk.invincible=true; const out=[];
+      for(let i=0;i<12;i++){
+        mk.startStage(i);
+        const start=mk.wizards.filter(w=>w.kind==='enemy').map(w=>[w.x,w.y]);
+        let shots=0, maxB=0; const seenB=new Set(); const maxD=start.map(()=>0);
+        const floors=[]; for(let y=1;y<mk.ROWS-1;y++)for(let x=1;x<mk.COLS-1;x++) if(!mk.grid[y][x]) floors.push([x+.5,y+.5]);
+        for(let f=0;f<120*15;f++){ if(f%360===0 && f>0){ const c=floors[(f*7919)%floors.length]; mk.player.x=c[0]; mk.player.y=c[1]; } mk.update(1/120); mk.wizards.filter(w=>w.kind==='enemy').forEach((w,k)=>{maxD[k]=Math.max(maxD[k],Math.hypot(w.x-start[k][0],w.y-start[k][1]));}); for(const b of mk.bullets){ if(!seenB.has(b)){seenB.add(b); if(b.enemy) shots++;} } }
+        const en=mk.wizards.filter(w=>w.kind==='enemy');
+        const moved=en.map((w,k)=>maxD[k]>0.5 || w.def.speed===0).filter(Boolean).length;
+        const inWall=mk.wizards.filter(w=>w.alive && mk.grid[Math.floor(w.y)][Math.floor(w.x)]>0).length;
+        out.push({i, enemies:en.length, shots, moved, inWall, state:mk.state});
+      }
+      return out;}""")
+    for r in res:
+        print(r)
+        ok(r['shots']>0, f"stage {r['i']+1} enemies never fired")
+        ok(r['inWall']==0, f"stage {r['i']+1} wizard stuck in wall")
+        ok(r['moved']==r['enemies'], f"stage {r['i']+1} some mobile enemy never moved")
+    # bombs: player places bomb next to breakable wall and it explodes + breaks
+    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=true; mk.startStage(0);
+      // move player next to the amber row (stage1 row 7 cols 5-7)
+      const p=mk.player; p.x=6.5; p.y=8.5; const before=mk.grid.flat().filter(v=>v===2).length;
+      for (const w of mk.wizards) if (w.kind==='enemy') w.cd=999;
+      mk.placeBomb(); for(let f=0;f<120*9;f++) mk.update(1/120);
+      return {before, after: mk.grid.flat().filter(v=>v===2).length}; }""")
+    print('bomb',r); ok(r['after']<r['before'],'bomb broke no amber wall')
+    # self-destruct: bomb kills player when not invincible
+    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=false; mk.startStage(0);
+      for (const w of mk.wizards) if (w.kind==='enemy') w.cd=999;
+      mk.placeBomb(); for(let f=0;f<120*9;f++) mk.update(1/120); return mk.player.alive; }""")
+    ok(r is False,'own bomb should kill player (self-destruct)')
+    # bullet bounces exactly once then dies
+    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=true; mk.startStage(0);
+      for (const w of mk.wizards) if (w.kind==='enemy') { w.cd=999; w.x=1.5; w.y=1.5; }
+      const p=mk.player; p.x=6.5; p.y=12.5; mk.fire(0); const b=mk.bullets[0]; let bounces=0, lastVx=b.vx, life=0;
+      for(let f=0;f<120*6 && b.alive;f++){ mk.update(1/120); if(Math.sign(b.vx)!==Math.sign(lastVx)){bounces++; lastVx=b.vx;} life++; }
+      return {bounces, alive:b.alive}; }""")
+    print('bounce',r); ok(r['bounces']==1 and not r['alive'],'bullet should bounce once then vanish')
+    ok(not errs, 'desktop errors: '+'; '.join(errs[:5]))
+    pg.close()
+    # ---- mobile ----
+    ctx=b.new_context(viewport={'width':390,'height':844},device_scale_factor=2,is_mobile=True,has_touch=True)
+    pg=ctx.new_page(); errs=[]; pg.on('pageerror',lambda e: errs.append(str(e)))
+    pg.goto(URL); pg.wait_for_function("!document.getElementById('btnStart').disabled",timeout=15000)
+    pg.screenshot(path='/tmp/shot_title_mobile.png')
+    sw=pg.evaluate("[document.documentElement.scrollWidth, innerWidth]"); ok(sw[0]<=sw[1],'title horizontal scroll')
+    pg.tap('#btnStart'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
+    pg.evaluate("window.__mk.invincible=true")
+    pg.wait_for_timeout(800)
+    n0=pg.evaluate("window.__mk.player.bulletsOut")
+    pg.touchscreen.tap(195,200); pg.wait_for_timeout(80)
+    n1=pg.evaluate("window.__mk.player.bulletsOut"); ok(n1>n0,'tap should fire')
+    # drag to move via CDP touch
+    cdp=ctx.new_cdp_session(pg); x0=pg.evaluate("window.__mk.player.x")
+    cdp.send('Input.dispatchTouchEvent',{'type':'touchStart','touchPoints':[{'x':200,'y':600}]})
+    for i in range(1,15):
+        cdp.send('Input.dispatchTouchEvent',{'type':'touchMove','touchPoints':[{'x':200+i*5,'y':600}]}); pg.wait_for_timeout(30)
+    pg.wait_for_timeout(400)
+    x1=pg.evaluate("window.__mk.player.x")
+    pg.screenshot(path='/tmp/shot_drag_mobile.png')
+    cdp.send('Input.dispatchTouchEvent',{'type':'touchEnd','touchPoints':[]})
+    ok(x1>x0+0.3,f'drag should move player right ({x0:.2f}->{x1:.2f})')
+    nb=pg.evaluate("window.__mk.bombs.length"); pg.tap('#btnBomb'); pg.wait_for_timeout(50)
+    ok(pg.evaluate("window.__mk.bombs.length")>nb,'bomb button should place bomb')
+    sw=pg.evaluate("[document.documentElement.scrollWidth, innerWidth]"); ok(sw[0]<=sw[1],'play horizontal scroll')
+    box=pg.evaluate("(()=>{const b=document.getElementById('btnBomb').getBoundingClientRect();return [b.right,b.bottom,innerWidth,innerHeight]})()")
+    ok(box[0]<=box[2] and box[1]<=box[3],'bomb button on screen')
+    pg.wait_for_timeout(1500); pg.screenshot(path='/tmp/shot_play_mobile.png')
+    ok(not errs,'mobile errors: '+'; '.join(errs[:5]))
+    b.close()
+print('FAILS:',len(fails)); sys.exit(1 if fails else 0)

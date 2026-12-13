@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#16131c">
+<title>magik!!!</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="cv"></canvas>
+
+<div id="hud" class="hidden">
+  <div class="pill" id="hudStage">STAGE 1</div>
+  <div class="pill" id="hudScore">0</div>
+  <div class="pill" id="hudLives"></div>
+  <div class="pill" id="hudFoes"></div>
+  <button id="btnPause" class="iconbtn" aria-label="一時停止">II</button>
+</div>
+
+<button id="btnBomb" class="hidden" aria-label="爆弾を置く"><img src="assets/bomb.png" alt=""><span id="bombCount">2</span></button>
+
+<div id="title" class="overlay">
+  <div class="logo"><span>m</span><span>a</span><span>g</span><span>i</span><span>k</span><span>!</span><span>!</span><span>!</span></div>
+  <div class="sub">まほうつかい アリーナ</div>
+  <div class="lineup" id="lineup"></div>
+  <button id="btnStart" class="bigbtn" disabled>よみこみ中…</button>
+  <div class="best" id="best"></div>
+  <div class="howto">
+    <div><b>スマホ</b> ドラッグで移動 ／ タップした方へ魔法弾 ／ 右下で爆弾</div>
+    <div><b>PC</b> WASDで移動 ／ クリックで魔法弾 ／ Eで爆弾</div>
+    <div>魔法弾は壁で1回はね返る。爆弾で琥珀の結晶を壊せる（自分も巻き込まれるよ）</div>
+  </div>
+</div>
+
+<div id="card" class="overlay hidden">
+  <div class="cardbox">
+    <div class="band" id="cardBand">STAGE 1</div>
+    <div class="cardmain" id="cardMain"></div>
+    <div class="cardfoes" id="cardFoes"></div>
+    <div class="cardbtns" id="cardBtns"></div>
+  </div>
+</div>
+
+<div id="pause" class="overlay hidden">
+  <div class="cardbox">
+    <button class="close" id="btnPauseClose" aria-label="閉じる">×</button>
+    <div class="band">PAUSE</div>
+    <div class="cardbtns">
+      <button class="bigbtn" id="btnResume">つづける</button>
+      <button class="bigbtn sub2" id="btnSound">音: ON</button>
+      <button class="bigbtn sub2" id="btnToTitle">タイトルへ</button>
+    </div>
+  </div>
+</div>
+
+<script src="game.js"></script>
+</body>
+</html>
