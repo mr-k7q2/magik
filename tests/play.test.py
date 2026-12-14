@@ -14,7 +14,10 @@ with sync_playwright() as p:
     pg.click('#btnStart'); pg.wait_for_selector('#courses:not(.hidden)')
     ok(pg.locator('#courseGrid .course').count()==6, 'course select shows 6 courses')
     pg.screenshot(path='/tmp/shot_courses_desktop.png')
-    pg.click('#courseGrid .course >> nth=0'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
+    pg.click('#courseGrid .course >> nth=0'); pg.wait_for_selector('#stages:not(.hidden)')
+    ok(pg.locator('#stageGrid .stg').count()==5 and pg.locator('#stageGrid .stg.locked').count()==4, 'forest: 5 stages, only stage 1 open on a fresh device')
+    pg.screenshot(path='/tmp/shot_stages_desktop.png')
+    pg.click('#stageGrid .stg >> nth=0'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
     ok(pg.evaluate("window.__mk.course")=='forest','first card starts the forest course')
     pg.wait_for_timeout(1500)
     pg.screenshot(path='/tmp/shot_play_desktop.png')
@@ -61,6 +64,13 @@ with sync_playwright() as p:
       for(let f=0;f<120*6 && b.alive;f++){ mk.update(1/120); if(Math.sign(b.vx)!==Math.sign(lastVx)){bounces++; lastVx=b.vx;} life++; }
       return {bounces, alive:b.alive}; }""")
     print('bounce',r); ok(r['bounces']==1 and not r['alive'],'bullet should bounce once then vanish')
+    # bullets start at the rider's hand: on the side it fires toward, within the sprite
+    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=true; mk.startStage(0,'forest'); const p=mk.player; p.x=p.rx=6.5; p.y=p.ry=7.5;
+      for (const w of mk.wizards) if (w.kind==='enemy') w.cd=999;
+      mk.fire(0); const a=mk.bullets[mk.bullets.length-1]; for(let f=0;f<30;f++) mk.update(1/120);
+      mk.fire(Math.PI); const b=mk.bullets[mk.bullets.length-1];
+      return {right:a.hx-p.rx, left:b.hx-p.rx}; }""")
+    print('hand',r); ok(0<r['right']<0.6 and -0.6<r['left']<0, 'bullet starts from the hand on the firing side')
     # progress is saved per course and offered as "continue"
     pg.evaluate("localStorage.removeItem('magik.courses')")
     pg.evaluate("window.__mk.startCourse('cave',0)"); pg.wait_for_timeout(1900)
@@ -68,11 +78,17 @@ with sync_playwright() as p:
     sv=pg.evaluate("JSON.parse(localStorage.getItem('magik.courses')||'{}')")
     print('save',sv); ok(sv.get('cave',{}).get('reached')==1,'cave progress saved after clearing stage 1')
     pg.evaluate("window.__mk.openCourses()")
-    info=pg.locator('#courseGrid .course[data-course=cave] .cinfo').inner_text(); ok('2' in info, f'cave card shows progress ({info})')
-    pg.click('#courseGrid .course[data-course=cave]'); pg.wait_for_selector('#card:not(.hidden)')
-    ok('つづきから' in pg.locator('#cardBtns').inner_text(), 'continue offered')
-    pg.click('#cardBtns button >> nth=0'); pg.wait_for_timeout(300)
-    ok(pg.evaluate("window.__mk.course")=='cave' and pg.evaluate("window.__mk.stage")==1, 'continue starts at stage 2')
+    info=pg.locator('#courseGrid .course[data-course=cave] .cinfo').inner_text(); ok(info.startswith('1 / 7'), f'cave card shows progress ({info})')
+    pg.click('#courseGrid .course[data-course=cave]'); pg.wait_for_selector('#stages:not(.hidden)')
+    st=pg.evaluate("[...document.querySelectorAll('#stageGrid .stg')].map(b=>b.className)")
+    ok('done' in st[0] and 'locked' not in st[1] and 'locked' in st[2], f'stage 1 cleared, stage 2 unlocked, stage 3 locked {st[:3]}')
+    pg.click('#stageGrid .stg >> nth=1'); pg.wait_for_timeout(300)
+    ok(pg.evaluate("window.__mk.course")=='cave' and pg.evaluate("window.__mk.stage")==1, 'unlocked stage 2 starts')
+    # unlock state survives a reload
+    pg.reload(); pg.wait_for_function("!document.getElementById('btnStart').disabled")
+    pg.evaluate("window.__mk.openStages('cave')")
+    ok(pg.evaluate("document.querySelectorAll('#stageGrid .stg:not(.locked)').length")==2, 'unlocks kept after reload')
+    ok(pg.evaluate("document.getElementById('title').classList.contains('hidden')"), 'title hidden behind stage select')
     pg.evaluate("localStorage.removeItem('magik.courses')")
     ok(not errs, 'desktop errors: '+'; '.join(errs[:5]))
     pg.close()
@@ -85,7 +101,10 @@ with sync_playwright() as p:
     pg.tap('#btnStart'); pg.wait_for_selector('#courses:not(.hidden)')
     sw=pg.evaluate("[document.documentElement.scrollWidth, innerWidth]"); ok(sw[0]<=sw[1],'course select horizontal scroll')
     pg.screenshot(path='/tmp/shot_courses_mobile.png')
-    pg.tap('#courseGrid .course >> nth=0'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
+    pg.tap('#courseGrid .course >> nth=0'); pg.wait_for_selector('#stages:not(.hidden)')
+    sw=pg.evaluate("[document.documentElement.scrollWidth, innerWidth]"); ok(sw[0]<=sw[1],'stage select horizontal scroll')
+    pg.screenshot(path='/tmp/shot_stages_mobile.png')
+    pg.tap('#stageGrid .stg >> nth=0'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
     pg.evaluate("window.__mk.invincible=true")
     pg.wait_for_timeout(800)
     n0=pg.evaluate("window.__mk.player.bulletsOut")
