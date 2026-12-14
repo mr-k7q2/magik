@@ -2,25 +2,23 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '1.3.1';
+const VERSION = '2.0.0';
 
-// ---------- stages (interior 11 x 15; border walls are added) ----------
-// . floor  X blue crystal (unbreakable)  o amber crystal (breakable)  P player
+// ---------- courses (stage maps come from stages.js, made by tools/genstages.js) ----------
+// interior 11 x 15: . floor  X wall  o breakable  P player
 // 1 apprentice 2 mushroom 3 sniper 4 bomber 5 stealth 6 dodger 7 rapid 8 shadow
-const STAGES = [
- ["...........",".....1.....","...........","..XX...XX..","...........","...........","....ooo....","...........","...........","..XX...XX..","...........","...........","...........",".....P.....","..........."],
- ["...........","..1.....2..","...........","..X..o..X..","..X..o..X..","..X.....X..","...........","oo.XXXXX.oo","...........","..X.....X..","..X..o..X..","..X..o..X..","...........",".....P.....","..........."],
- ["...........",".2...1...2.","...........","...XXXXX...","...........",".o.......o.",".o..X.X..o.",".o..X.X..o.",".o..X.X..o.",".o.......o.","...........","...XXXXX...","...........",".....P.....","..........."],
- ["...........",".1...3...1.","...........","XXXX...XXXX","...........","....ooo....","...........","..X.....X..","..X.....X..","...........","....ooo....","...........","XXX.....XXX",".....P.....","..........."],
- ["...........","..2..4..2..","...........",".ooooooooo.","...........","..X.....X..","..X..X..X..",".....X.....","..X..X..X..","..X.....X..","...........",".ooooooooo.","...........",".....P.....","..........."],
- ["...........","..7..3..7..","...........","..XXX.XXX..","...........",".X.......X.",".X..ooo..X.",".X.......X.",".X..ooo..X.",".X.......X.","...........","..XXX.XXX..","...........",".....P.....","..........."],
- ["...........",".5...1...5.","...........","..o..X..o..","..o..X..o..","..o.....o..","XXX.....XXX","...........","XXX.....XXX","..o.....o..","..o..X..o..","..o..X..o..","...........",".....P.....","..........."],
- ["...........","..6..7..6..","...........","...X...X...",".o.X...X.o.",".o.......o.",".o..XXX..o.","...........",".o..XXX..o.",".o.......o.",".o.X...X.o.","...X...X...","...........",".....P.....","..........."],
- ["...........",".3..4.4..3.","...........","ooooo.ooooo","...........","..XX...XX..","...........","oo..XXX..oo","...........","..XX...XX..","...........","ooooo.ooooo","...........",".....P.....","..........."],
- ["...........",".7..5.6..7.","...........",".XX.....XX.","...o...o...","...o.X.o...",".....X.....",".XX..X..XX.",".....X.....","...o.X.o...","...o...o...",".XX.....XX.","...........",".....P.....","..........."],
- ["...........",".3..5.6..2.",".....4.....",".X.X.X.X.X.","...........",".o.o.o.o.o.","...........",".X.X.X.X.X.","...........",".o.o.o.o.o.","...........",".X.X.X.X.X.","...........",".....P.....","..........."],
- ["...........","..6..8..6..",".....3.....","..XXX.XXX..","...........",".o...X...o.",".o..ooo..o.","XX...X...XX",".o..ooo..o.",".o...X...o.","...........","..XXX.XXX..","...........",".....P.....","..........."],
+// cd / err: enemy fire-rate and aim multipliers (lower = harder). Enemy move and bullet speeds are not changed.
+const COURSES = [
+  {id:'forest',  name:'森',   face:['#6b4a2a','#3a2614'], dim:'rgba(18,28,8,0.30)',  bg:'#18200f', glow:null,                     cd:1.30, err:1.6},
+  {id:'cave',    name:'洞窟', face:['#3b3f5c','#1d1e2e'], dim:'rgba(12,10,28,0.50)', bg:'#16131c', glow:'rgba(60,110,200,0.12)', cd:1.12, err:1.25},
+  {id:'desert',  name:'砂漠', face:['#9a6a3a','#5a3a1e'], dim:'rgba(40,18,0,0.50)',  bg:'#271a10', glow:null,                     cd:1.00, err:1.0},
+  {id:'glacier', name:'氷河', face:['#5d86b0','#2a4466'], dim:'rgba(16,36,80,0.42)', bg:'#0f1c2c', glow:'rgba(120,180,255,0.10)', cd:0.94, err:0.9},
+  {id:'volcano', name:'火山', face:['#4a2a22','#1e0e0a'], dim:'rgba(18,4,2,0.62)',   bg:'#1a0b08', glow:'rgba(255,90,30,0.10)',  cd:0.88, err:0.8},
+  {id:'space',   name:'宇宙', face:['#4a4a5c','#1c1c2a'], dim:'rgba(4,4,22,0.22)',   bg:'#0a0a1a', glow:null,                     cd:0.82, err:0.7},
 ];
+const STAGE_DATA = window.MAGIK_STAGES || {};
+for (const c of COURSES) c.stages = STAGE_DATA[c.id] || [];
+const courseById = id => COURSES.find(c => c.id === id);
 
 const TYPES = {
   apprentice:{name:'見習い', note:'のんびり', sprite:'apprentice', speed:0.45, cd:3.2, maxB:1, bs:3.6, bounce:1, aim:'direct', err:0.12, pts:100, move:'idle'},
@@ -37,15 +35,17 @@ const PLAYER = {speed:3.15, maxB:5, bs:4.6, bounce:1, bombs:2, cd:0.16, hitR:0.2
 const ENEMY_HIT_R = 0.34, BODY_R = 0.31, CORE_R = 0.07, BOMB_R = 1.75;
 
 // ---------- assets ----------
-const ASSETS = ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid','floorA','floorB','floorC','wallA','wallB','amberA','amberB','amberC','orb','bomb','boom','starBig','starS'];
+const ASSETS = ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid','orb','bomb','boom','starBig','starS'];
+const COURSE_ASSETS = ['forest','cave','desert','glacier','volcano','space'].flatMap(c => ['floor','wall','brk'].map(k => c + '_' + k));
 const IMG = {};
 function loadAssets(onProg){
   let done = 0;
-  return Promise.all(ASSETS.map(n => new Promise((res, rej) => {
+  const all = ASSETS.map(n => [n, 'assets/' + n + '.png']).concat(COURSE_ASSETS.map(n => [n, 'assets/course/' + n + '.png']));
+  return Promise.all(all.map(([n, src]) => new Promise((res, rej) => {
     const im = new Image();
-    im.onload = () => { IMG[n] = im; done++; onProg && onProg(done, ASSETS.length); res(); };
+    im.onload = () => { IMG[n] = im; done++; onProg && onProg(done, all.length); res(); };
     im.onerror = () => rej(new Error('asset ' + n));
-    im.src = 'assets/' + n + '.png';
+    im.src = src;
   })));
 }
 function tinted(img, color){
@@ -79,20 +79,26 @@ let W = 0, H = 0, DPR = 1, T = 32, OX = 0, OY = 0;
 let grid = [], floorVar = [], wallVar = [];
 let wizards = [], bullets = [], bombs = [], parts = [], marks = [];
 let player = null;
-let state = 'title', stageIdx = 0, lap = 0, score = 0, lives = 3, best = 0;
+let state = 'title', stageIdx = 0, score = 0, lives = 3;
+let course = COURSES[0];
 let stageTimer = 0, stateTimer = 0, shake = 0, simTime = 0;
 let killedThisRun = new Set(); // enemy spawn keys killed (stay dead on retry)
 let floorLayer = null;
 let nextId = 1;
 const DEBUG = /[?&]debug/.test(location.search);
-try { best = +localStorage.getItem('magik.best') || 0; } catch (e) {}
+// per-course progress: {reached: next stage index to play, cleared, best}
+let SAVE = {};
+try { SAVE = JSON.parse(localStorage.getItem('magik.courses') || '{}') || {}; } catch (e) { SAVE = {}; }
+const prog = id => (SAVE[id] = Object.assign({reached: 0, cleared: false, best: 0}, SAVE[id] || {}));
+function persist(){ try { localStorage.setItem('magik.courses', JSON.stringify(SAVE)); } catch (e) {} }
 
 const rng = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
 const hash = (n) => { n = (n ^ 61) ^ (n >>> 16); n = n + (n << 3); n = n ^ (n >>> 4); n = Math.imul(n, 0x27d4eb2d); n = n ^ (n >>> 15); return (n >>> 0) / 4294967296; };
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
 
-function diff(){ // loop difficulty multipliers
-  return {spd: Math.pow(1.12, lap), cd: Math.pow(0.84, lap), bs: Math.pow(1.08, lap), err: Math.pow(0.7, lap)};
+function diff(){ // course difficulty, rising a little toward the end of each course
+  const p = course.stages.length > 1 ? stageIdx / (course.stages.length - 1) : 0;
+  return {spd: 1, bs: 1, cd: course.cd * (1 - 0.12 * p), err: course.err * (1 - 0.3 * p)};
 }
 
 // ---------- grid ----------
@@ -100,13 +106,13 @@ function isSolid(cx, cy){ if (cx < 0 || cy < 0 || cx >= COLS || cy >= ROWS) retu
 function solidAt(x, y){ return isSolid(Math.floor(x), Math.floor(y)); }
 
 function buildStage(i){
-  const map = STAGES[i % STAGES.length];
+  const map = course.stages[i];
   grid = []; floorVar = []; wallVar = [];
   const spawns = [];
   for (let y = 0; y < ROWS; y++){
     grid.push(new Array(COLS).fill(0)); floorVar.push([]); wallVar.push([]);
     for (let x = 0; x < COLS; x++){
-      floorVar[y][x] = Math.floor(hash(x * 31 + y * 977 + i * 7) * 3);
+      floorVar[y][x] = Math.floor(hash(x * 31 + y * 977 + i * 7) * 8);
       wallVar[y][x] = Math.floor(hash(x * 13 + y * 101 + 5) * 6);
       if (x === 0 || y === 0 || x === COLS - 1 || y === ROWS - 1) { grid[y][x] = 1; continue; }
       const ch = map[y - 1][x - 1];
@@ -157,20 +163,18 @@ function layout(){
 }
 
 function buildFloor(){
-  if (!IMG.floorA) return;
+  const fim = IMG[course.id + '_floor']; if (!fim) return;
   const c = document.createElement('canvas');
   c.width = Math.round(COLS * T * DPR); c.height = Math.round(ROWS * T * DPR);
   const x = c.getContext('2d'); x.scale(DPR, DPR);
-  x.fillStyle = '#17141d'; x.fillRect(0, 0, COLS * T, ROWS * T);
-  const fl = [IMG.floorA, IMG.floorB, IMG.floorC];
+  x.fillStyle = course.bg; x.fillRect(0, 0, COLS * T, ROWS * T);
   for (let cy = 0; cy < ROWS; cy++) for (let cx = 0; cx < COLS; cx++){
-    const im = fl[floorVar[cy][cx]];
-    const flip = (cx + cy) % 2;
-    x.save(); x.translate(cx * T + T / 2, cy * T + T / 2); if (flip) x.scale(-1, 1);
-    x.drawImage(im, -T * 0.53, -T * 0.53, T * 1.06, T * 1.06); x.restore();
+    const v = floorVar[cy][cx]; // 4 rotations x flip, so one tile does not look repeated
+    x.save(); x.translate(cx * T + T / 2, cy * T + T / 2); x.rotate((v % 4) * Math.PI / 2); if (v > 3) x.scale(-1, 1);
+    x.drawImage(fim, -T * 0.52, -T * 0.52, T * 1.04, T * 1.04); x.restore();
   }
-  // darken floor so walls pop: cool, dim cave
-  x.fillStyle = 'rgba(12,10,28,0.62)'; x.fillRect(0, 0, COLS * T, ROWS * T);
+  // dim the floor so walls pop
+  x.fillStyle = course.dim; x.fillRect(0, 0, COLS * T, ROWS * T);
   const g = x.createRadialGradient(COLS * T / 2, ROWS * T * 0.55, T * 2, COLS * T / 2, ROWS * T * 0.55, ROWS * T * 0.75);
   g.addColorStop(0, 'rgba(255,200,140,0.10)'); g.addColorStop(1, 'rgba(0,0,0,0.35)');
   x.fillStyle = g; x.fillRect(0, 0, COLS * T, ROWS * T);
@@ -311,7 +315,7 @@ function hitWizard(w, by){
   w.alive = false; w.dying = 0;
   if (w.kind === 'enemy'){
     killedThisRun.add(w.key);
-    if (by && by.kind === 'player'){ score += Math.round(w.def.pts * (1 + 0.5 * lap)); }
+    if (by && by.kind === 'player'){ score += Math.round(w.def.pts * (1 + 0.25 * COURSES.indexOf(course))); }
     beep('poof');
   } else { beep('hit'); shake = Math.max(shake, 0.25); }
   updateHUD();
@@ -553,6 +557,7 @@ function playerInput(){
     // let the anchor follow when finger travels far (comfortable one-thumb control)
     if (d > 70){ touchMove.sx += dx / d * (d - 70); touchMove.sy += dy / d * (d - 70); }
   }
+  if (DEBUG && window.__mk && window.__mk.botInput){ mx = window.__mk.botInput.mx; my = window.__mk.botInput.my; }
   const l = Math.hypot(mx, my); if (l > 1){ mx /= l; my /= l; }
   return {mx, my};
 }
@@ -606,6 +611,7 @@ function update(dt){
   }
 }
 
+function stageLabel(){ return `${course.name} ${stageIdx + 1}/${course.stages.length}`; }
 function onPlayerDead(){
   lives--;
   updateHUD();
@@ -615,23 +621,26 @@ function onPlayerDead(){
 }
 function onStageClear(){
   beep('clear');
-  score += 500 * (1 + lap);
-  let msg = 'クリア！', extra = '';
-  if ((stageIdx + 1) % 4 === 0){ lives++; extra = '\n残機 +1'; }
-  updateHUD(); saveBest();
+  score += 500 * (1 + COURSES.indexOf(course));
+  const P = prog(course.id), last = stageIdx === course.stages.length - 1;
+  let extra = '';
+  if ((stageIdx + 1) % 5 === 0 && !last){ lives++; extra = '\n残機 +1'; }
+  P.reached = Math.max(P.reached, Math.min(stageIdx + 1, course.stages.length - 1));
+  if (last) P.cleared = true;
+  P.best = Math.max(P.best, score); persist();
+  updateHUD();
   state = 'card';
-  if (stageIdx === STAGES.length - 1){
-    showCard('ぜんぶクリア！', `${lap + 1}周目 クリア${extra}\nつぎは もっと強い`, [], [['つぎの周へ', () => { lap++; startStage(0, true); showIntro(); }]], 0);
+  if (last){
+    showCard('コースクリア！', `${course.name}コース クリア\nスコア ${score}`, [], [['コース選択へ', () => openCourses()]], 0);
   } else {
-    showCard(msg, `STAGE ${stageIdx + 1}${extra}`, [], [], 1300, () => { startStage(stageIdx + 1, true); showIntro(); });
+    showCard('クリア！', `${stageLabel()}${extra}`, [], [], 1300, () => { startStage(stageIdx + 1, true); showIntro(); });
   }
 }
 function gameOver(){
-  saveBest();
+  const P = prog(course.id); P.best = Math.max(P.best, score); persist();
   state = 'over';
-  showCard('ゲームオーバー', `スコア ${score}\nSTAGE ${stageIdx + 1}${lap ? ` (${lap + 1}周目)` : ''}`, [], [['もういちど', () => newGame()], ['タイトルへ', () => toTitle()]], 0);
+  showCard('ゲームオーバー', `スコア ${score}\n${stageLabel()}`, [], [['このステージから', () => startCourse(course.id, stageIdx)], ['コース選択へ', () => openCourses()]], 0);
 }
-function saveBest(){ if (score > best){ best = score; try { localStorage.setItem('magik.best', String(best)); } catch (e) {} } }
 
 // ---------- render ----------
 function sx(x){ return OX + x * T; } function sy(y){ return OY + y * T; }
@@ -639,7 +648,7 @@ function spriteFor(w){ return w.kind === 'player' ? IMG.hero : IMG[w.def.sprite]
 
 function render(){
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.fillStyle = '#16131c'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = course.bg; ctx.fillRect(0, 0, W, H);
   if (!floorLayer) return;
   let shx = 0, shy = 0;
   if (shake > 0){ shx = (hash(Math.floor(simTime * 30)) - 0.5) * shake * T * 0.5; shy = (hash(Math.floor(simTime * 30) + 9) - 0.5) * shake * T * 0.5; }
@@ -705,25 +714,25 @@ function drawWall(cx, cy){
   const v = grid[cy][cx];
   if (v === 1){
     // raised crystal block: dark front face + lit top (image), so walls never read as floor
-    const im = wallVar[cy][cx] % 2 ? IMG.wallB : IMG.wallA;
+    const im = IMG[course.id + '_wall'];
     const lift = T * 0.3, x0 = sx(cx), y0 = sy(cy);
     const below = cy + 1 < ROWS && grid[cy + 1][cx] === 1;
     ctx.fillStyle = 'rgba(0,0,0,0.5)'; ctx.fillRect(x0 + T * 0.06, y0 + T * 0.75, T, T * 0.35);
     if (!below){
       const g = ctx.createLinearGradient(0, y0 + T - lift, 0, y0 + T);
-      g.addColorStop(0, '#3b3f5c'); g.addColorStop(1, '#1d1e2e');
+      g.addColorStop(0, course.face[0]); g.addColorStop(1, course.face[1]);
       ctx.fillStyle = g; ctx.fillRect(x0, y0 + T - lift, T, lift);
-      ctx.fillStyle = 'rgba(120,200,255,0.25)'; ctx.fillRect(x0, y0 + T - lift, T, Math.max(1, T * 0.04));
+      ctx.fillStyle = 'rgba(255,255,255,0.18)'; ctx.fillRect(x0, y0 + T - lift, T, Math.max(1, T * 0.04));
     }
     ctx.save(); ctx.beginPath(); ctx.rect(x0 - 1, y0 - lift - 1, T + 2, T + 2); ctx.clip();
     ctx.translate(x0 + T / 2, y0 - lift + T / 2);
     if (wallVar[cy][cx] > 2) ctx.scale(-1, 1);
     ctx.drawImage(im, -T * 0.56, -T * 0.56, T * 1.12, T * 1.12); ctx.restore();
-    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = 'rgba(60,110,200,0.12)'; ctx.fillRect(x0, y0 - lift, T, T); ctx.restore();
+    if (course.glow){ ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.fillStyle = course.glow; ctx.fillRect(x0, y0 - lift, T, T); ctx.restore(); }
   } else if (v === 2){
-    const im = [IMG.amberA, IMG.amberB, IMG.amberC][wallVar[cy][cx] % 3];
+    const im = IMG[course.id + '_brk'];
     const dh = T * 0.98, dw = Math.min(T * 1.05, dh * im.width / im.height);
-    ctx.fillStyle = 'rgba(255,190,90,0.10)'; ctx.fillRect(sx(cx) + T * 0.04, sy(cy) + T * 0.04, T * 0.92, T * 0.92);
+    ctx.fillStyle = 'rgba(255,230,180,0.10)'; ctx.fillRect(sx(cx) + T * 0.04, sy(cy) + T * 0.04, T * 0.92, T * 0.92);
     ctx.fillStyle = 'rgba(0,0,0,0.35)'; ctx.beginPath(); ctx.ellipse(sx(cx + 0.5), sy(cy + 0.9), T * 0.45, T * 0.16, 0, 0, 7); ctx.fill();
     ctx.drawImage(im, sx(cx + 0.5) - dw / 2, sy(cy + 1) - dh + T * 0.02, dw, dh);
   }
@@ -814,7 +823,7 @@ function drawPart(p, frame){
     const x = sx(p.x + p.vx * t * 0.6), y = sy(p.y + p.vy * t * 0.6) - z * T;
     const s = T * p.s;
     ctx.save(); ctx.globalAlpha = 1 - k; ctx.translate(x, y); ctx.rotate(p.rot + p.vr * t);
-    ctx.drawImage(IMG.amberB, -s / 2, -s / 2, s, s); ctx.restore();
+    ctx.drawImage(IMG[course.id + '_brk'], -s / 2, -s / 2, s, s); ctx.restore();
   } else if (p.k === 'spark'){
     ctx.fillStyle = `rgba(200,230,255,${1 - k})`;
     ctx.beginPath(); ctx.arc(sx(p.x + p.vx * t), sy(p.y + p.vy * t) - T * 0.3, T * 0.05, 0, 7); ctx.fill();
@@ -824,13 +833,17 @@ function drawPart(p, frame){
 // ---------- HUD / UI ----------
 const $ = id => document.getElementById(id);
 function updateHUD(){
-  $('hudStage').textContent = `STAGE ${stageIdx + 1}${lap ? '·' + (lap + 1) + '周' : ''}`;
+  $('hudStage').textContent = stageLabel();
   $('hudScore').textContent = score;
   const lv = $('hudLives'); lv.innerHTML = '';
   const li = document.createElement('img'); li.src = 'assets/hero.png'; li.alt = ''; lv.appendChild(li);
   lv.appendChild(document.createTextNode('×' + Math.max(0, lives)));
   const fo = $('hudFoes'); fo.innerHTML = '';
-  for (const w of wizards){ if (w.kind !== 'enemy') continue; const i = document.createElement('img'); i.src = w.def.sprite === 'shadow' ? 'assets/hero.png' : 'assets/' + w.def.sprite + '.png'; i.alt = ''; if (!w.alive) i.className = 'dead'; if (w.def.sprite === 'shadow') i.style.filter = 'brightness(.35) saturate(.4)'; fo.appendChild(i); }
+  const foes = wizards.filter(w => w.kind === 'enemy');
+  if (window.innerWidth < 480 && foes.length > 3){ // narrow screens: compact count so the bar never overflows
+    const i = document.createElement('img'); i.src = 'assets/apprentice.png'; i.alt = ''; fo.appendChild(i);
+    fo.appendChild(document.createTextNode(`${foes.filter(w => w.alive).length}/${foes.length}`));
+  } else for (const w of foes){ const i = document.createElement('img'); i.src = w.def.sprite === 'shadow' ? 'assets/hero.png' : 'assets/' + w.def.sprite + '.png'; i.alt = ''; if (!w.alive) i.className = 'dead'; if (w.def.sprite === 'shadow') i.style.filter = 'brightness(.35) saturate(.4)'; fo.appendChild(i); }
   if (!fo.children.length) fo.textContent = '—';
   if (player){ const left = PLAYER.bombs - player.bombsOut; $('bombCount').textContent = left; bombBtn.classList.toggle('empty', left <= 0); }
 }
@@ -868,28 +881,60 @@ function showIntro(){
   for (const w of wizards) if (w.kind === 'enemy' && w.alive){ counts[w.type] = (counts[w.type] || 0) + 1; }
   const foes = Object.keys(counts).map(k => ({sprite: TYPES[k].sprite, name: TYPES[k].name, note: TYPES[k].note, count: counts[k]}));
   state = 'card';
-  showCard(`STAGE ${stageIdx + 1}${lap ? ' · ' + (lap + 1) + '周目' : ''}`, `敵 ${Object.values(counts).reduce((a, b) => a + b, 0)}人`, foes, [], 1700, () => { state = 'play'; });
+  showCard(stageLabel(), `敵 ${Object.values(counts).reduce((a, b) => a + b, 0)}人`, foes, [], 1700, () => { state = 'play'; });
 }
 
-function newGame(){
-  score = 0; lives = 3; lap = 0;
-  $('title').classList.add('hidden'); $('hud').classList.remove('hidden'); bombBtn.classList.remove('hidden');
-  startStage(0, true); showIntro();
+function startCourse(id, from){
+  course = courseById(id); score = 0; lives = 3;
+  $('title').classList.add('hidden'); $('courses').classList.add('hidden'); $('pause').classList.add('hidden'); hideCard();
+  $('hud').classList.remove('hidden'); bombBtn.classList.remove('hidden');
+  startStage(from || 0, true); showIntro();
+}
+function courseCard(c, i){
+  const P = prog(c.id), n = c.stages.length;
+  const b = document.createElement('button'); b.className = 'course' + (P.cleared ? ' done' : ''); b.dataset.course = c.id;
+  const th = document.createElement('div'); th.className = 'thumb'; th.style.backgroundImage = `url(assets/course/${c.id}_floor.png)`;
+  for (const k of ['wall', 'brk']){ const im = document.createElement('img'); im.src = `assets/course/${c.id}_${k}.png`; im.alt = ''; th.appendChild(im); }
+  const nm = document.createElement('div'); nm.className = 'cname'; nm.textContent = c.name;
+  const info = document.createElement('div'); info.className = 'cinfo';
+  info.textContent = P.cleared ? `クリア ・ ${n}ステージ` : P.reached ? `ステージ ${P.reached + 1} / ${n}` : `${n}ステージ`;
+  const lv = document.createElement('div'); lv.className = 'clevel'; lv.textContent = '★'.repeat(i + 1) + '☆'.repeat(5 - i);
+  b.append(th, nm, lv, info);
+  if (P.cleared){ const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'クリア'; b.appendChild(badge); }
+  b.onclick = () => chooseCourse(c);
+  return b;
+}
+function openCourses(){
+  state = 'title'; hideCard(); $('pause').classList.add('hidden'); $('title').classList.add('hidden');
+  $('hud').classList.add('hidden'); bombBtn.classList.add('hidden');
+  const g = $('courseGrid'); g.innerHTML = '';
+  COURSES.forEach((c, i) => g.appendChild(courseCard(c, i)));
+  $('courses').classList.remove('hidden');
+}
+function chooseCourse(c){
+  const P = prog(c.id);
+  if (!P.reached && !P.cleared){ startCourse(c.id, 0); return; }
+  const btns = [];
+  if (P.reached) btns.push([`つづきから（ステージ${P.reached + 1}）`, () => startCourse(c.id, P.reached)]);
+  btns.push(['はじめから', () => startCourse(c.id, 0)], ['もどる', () => {}]);
+  showCard(`${c.name}コース`, P.cleared ? `クリアずみ\nベスト ${P.best}` : `ベスト ${P.best}`, [], btns, 0);
 }
 function toTitle(){
-  state = 'title'; hideCard(); $('pause').classList.add('hidden');
+  state = 'title'; hideCard(); $('pause').classList.add('hidden'); $('courses').classList.add('hidden');
   $('hud').classList.add('hidden'); bombBtn.classList.add('hidden'); $('title').classList.remove('hidden');
-  $('best').textContent = best ? `ベスト ${best}` : '';
+  titleBest();
 }
+function titleBest(){ const n = COURSES.filter(c => prog(c.id).cleared).length; $('best').textContent = n ? `クリアしたコース ${n} / ${COURSES.length}` : ''; }
 function openPause(){ if (state !== 'play') return; state = 'pause'; $('pause').classList.remove('hidden'); }
 function closePause(){ if (state !== 'pause') return; state = 'play'; $('pause').classList.add('hidden'); }
 $('btnPause').addEventListener('click', openPause);
 $('btnResume').addEventListener('click', closePause);
 $('btnPauseClose').addEventListener('click', closePause);
-$('btnToTitle').addEventListener('click', toTitle);
+$('btnToTitle').addEventListener('click', openCourses);
+$('btnCoursesClose').addEventListener('click', toTitle);
 $('btnSound').addEventListener('click', () => { soundOn = !soundOn; try { localStorage.setItem('magik.sound', soundOn ? 'on' : 'off'); } catch (e) {} $('btnSound').textContent = '音: ' + (soundOn ? 'ON' : 'OFF'); });
 $('btnSound').textContent = '音: ' + (soundOn ? 'ON' : 'OFF');
-$('btnStart').addEventListener('click', () => { beep('clear'); newGame(); });
+$('btnStart').addEventListener('click', () => { beep('clear'); openCourses(); });
 
 // ---------- loop ----------
 let last = performance.now(), acc = 0;
@@ -911,18 +956,18 @@ loadAssets((d, n) => { $('btnStart').textContent = `よみこみ中… ${Math.ro
   const lu = $('lineup');
   ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid'].forEach((n, k) => lu.appendChild(rider(n, k)));
   $('btnStart').disabled = false; $('btnStart').textContent = 'スタート';
-  $('best').textContent = best ? `ベスト ${best}` : '';
+  titleBest();
   requestAnimationFrame(loop);
 }).catch(err => { $('btnStart').textContent = '読み込みに失敗しました'; console.error(err); });
 
 // test hooks (only with ?debug)
 if (DEBUG) window.__mk = {
   get state(){ return state; }, set state(v){ state = v; },
-  get stage(){ return stageIdx; }, get lap(){ return lap; }, set lap(v){ lap = v; },
+  get stage(){ return stageIdx; }, get course(){ return course.id; }, COURSES, botInput: null,
   get score(){ return score; }, get lives(){ return lives; },
   get player(){ return player; }, get wizards(){ return wizards; }, get bullets(){ return bullets; }, get bombs(){ return bombs; }, get grid(){ return grid; },
-  invincible: false, STAGES, TYPES, COLS, ROWS,
-  newGame, startStage: (i) => { startStage(i, true); state = 'play'; hideCard(); },
+  invincible: false, TYPES, COLS, ROWS, startCourse, openCourses, get save(){ return SAVE; },
+  startStage: (i, cid) => { if (cid) course = courseById(cid); startStage(i, true); state = 'play'; hideCard(); },
   update, render, fire: (a) => fire(player, a), placeBomb: () => placeBomb(player), trace,
   killAll: () => { for (const w of wizards) if (w.kind === 'enemy') hitWizard(w, player); },
 };

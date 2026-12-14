@@ -11,14 +11,18 @@ with sync_playwright() as p:
     errs=[]; pg.on('pageerror',lambda e: errs.append(str(e))); pg.on('console',lambda m: errs.append(m.text) if m.type=='error' else None)
     pg.goto(URL); pg.wait_for_function("!document.getElementById('btnStart').disabled",timeout=15000)
     pg.screenshot(path='/tmp/shot_title_desktop.png')
-    pg.click('#btnStart'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
+    pg.click('#btnStart'); pg.wait_for_selector('#courses:not(.hidden)')
+    ok(pg.locator('#courseGrid .course').count()==6, 'course select shows 6 courses')
+    pg.screenshot(path='/tmp/shot_courses_desktop.png')
+    pg.click('#courseGrid .course >> nth=0'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
+    ok(pg.evaluate("window.__mk.course")=='forest','first card starts the forest course')
     pg.wait_for_timeout(1500)
     pg.screenshot(path='/tmp/shot_play_desktop.png')
     # simulate every stage headlessly with invincible player
     res=pg.evaluate("""() => {
       const mk=window.__mk; mk.invincible=true; const out=[];
-      for(let i=0;i<12;i++){
-        mk.startStage(i);
+      for(const c of mk.COURSES) for(let i=0;i<c.stages.length;i++){
+        mk.startStage(i, c.id);
         const start=mk.wizards.filter(w=>w.kind==='enemy').map(w=>[w.x,w.y]);
         let shots=0, maxB=0; const seenB=new Set(); const maxD=start.map(()=>0);
         const floors=[]; for(let y=1;y<mk.ROWS-1;y++)for(let x=1;x<mk.COLS-1;x++) if(!mk.grid[y][x]) floors.push([x+.5,y+.5]);
@@ -26,34 +30,50 @@ with sync_playwright() as p:
         const en=mk.wizards.filter(w=>w.kind==='enemy');
         const moved=en.map((w,k)=>maxD[k]>0.5 || w.def.speed===0).filter(Boolean).length;
         const inWall=mk.wizards.filter(w=>w.alive && mk.grid[Math.floor(w.y)][Math.floor(w.x)]>0).length;
-        out.push({i, enemies:en.length, shots, moved, inWall, state:mk.state});
+        out.push({c:c.id, i, enemies:en.length, shots, moved, inWall});
       }
       return out;}""")
+    print('roam test stages:', len(res))
     for r in res:
-        print(r)
-        ok(r['shots']>0, f"stage {r['i']+1} enemies never fired")
-        ok(r['inWall']==0, f"stage {r['i']+1} wizard stuck in wall")
-        ok(r['moved']==r['enemies'], f"stage {r['i']+1} some mobile enemy never moved")
+        tag=f"{r['c']} {r['i']+1}"
+        ok(r['shots']>0, f"{tag} enemies never fired")
+        ok(r['inWall']==0, f"{tag} wizard stuck in wall")
+        ok(r['moved']==r['enemies'], f"{tag} some mobile enemy never moved")
     # bombs: player places bomb next to breakable wall and it explodes + breaks
-    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=true; mk.startStage(0);
-      // move player next to the amber row (stage1 row 7 cols 5-7)
-      const p=mk.player; p.x=6.5; p.y=8.5; const before=mk.grid.flat().filter(v=>v===2).length;
+    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=true; mk.startStage(1,'forest');
+      // put the player on a floor cell next to a breakable wall
+      const G=mk.grid; let spot=null;
+      for(let y=1;y<mk.ROWS-1 && !spot;y++) for(let x=1;x<mk.COLS-1 && !spot;x++) if(G[y][x]===2) for(const [dx,dy] of [[0,1],[0,-1],[1,0],[-1,0]]) if(!spot && G[y+dy][x+dx]===0) spot=[x+dx+.5,y+dy+.5];
+      const p=mk.player; p.x=spot[0]; p.y=spot[1]; const before=mk.grid.flat().filter(v=>v===2).length;
       for (const w of mk.wizards) if (w.kind==='enemy') w.cd=999;
       mk.placeBomb(); for(let f=0;f<120*9;f++) mk.update(1/120);
       return {before, after: mk.grid.flat().filter(v=>v===2).length}; }""")
     print('bomb',r); ok(r['after']<r['before'],'bomb broke no amber wall')
     # self-destruct: bomb kills player when not invincible
-    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=false; mk.startStage(0);
+    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=false; mk.startStage(0,'forest');
       for (const w of mk.wizards) if (w.kind==='enemy') w.cd=999;
       mk.placeBomb(); for(let f=0;f<120*9;f++) mk.update(1/120); return mk.player.alive; }""")
     ok(r is False,'own bomb should kill player (self-destruct)')
     # bullet bounces exactly once then dies
-    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=true; mk.startStage(0);
+    r=pg.evaluate("""() => { const mk=window.__mk; mk.invincible=true; mk.startStage(0,'forest');
       for (const w of mk.wizards) if (w.kind==='enemy') { w.cd=999; w.x=1.5; w.y=1.5; }
-      const p=mk.player; p.x=6.5; p.y=12.5; mk.fire(0); const b=mk.bullets[0]; let bounces=0, lastVx=b.vx, life=0;
+      const p=mk.player; p.x=6.5; p.y=13.5; mk.fire(0); const b=mk.bullets[0]; let bounces=0, lastVx=b.vx, life=0;
       for(let f=0;f<120*6 && b.alive;f++){ mk.update(1/120); if(Math.sign(b.vx)!==Math.sign(lastVx)){bounces++; lastVx=b.vx;} life++; }
       return {bounces, alive:b.alive}; }""")
     print('bounce',r); ok(r['bounces']==1 and not r['alive'],'bullet should bounce once then vanish')
+    # progress is saved per course and offered as "continue"
+    pg.evaluate("localStorage.removeItem('magik.courses')")
+    pg.evaluate("window.__mk.startCourse('cave',0)"); pg.wait_for_timeout(1900)
+    pg.evaluate("(()=>{const mk=window.__mk; mk.invincible=true; mk.killAll(); for(let f=0;f<120*2;f++) mk.update(1/120);})()")
+    sv=pg.evaluate("JSON.parse(localStorage.getItem('magik.courses')||'{}')")
+    print('save',sv); ok(sv.get('cave',{}).get('reached')==1,'cave progress saved after clearing stage 1')
+    pg.evaluate("window.__mk.openCourses()")
+    info=pg.locator('#courseGrid .course[data-course=cave] .cinfo').inner_text(); ok('2' in info, f'cave card shows progress ({info})')
+    pg.click('#courseGrid .course[data-course=cave]'); pg.wait_for_selector('#card:not(.hidden)')
+    ok('つづきから' in pg.locator('#cardBtns').inner_text(), 'continue offered')
+    pg.click('#cardBtns button >> nth=0'); pg.wait_for_timeout(300)
+    ok(pg.evaluate("window.__mk.course")=='cave' and pg.evaluate("window.__mk.stage")==1, 'continue starts at stage 2')
+    pg.evaluate("localStorage.removeItem('magik.courses')")
     ok(not errs, 'desktop errors: '+'; '.join(errs[:5]))
     pg.close()
     # ---- mobile ----
@@ -62,7 +82,10 @@ with sync_playwright() as p:
     pg.goto(URL); pg.wait_for_function("!document.getElementById('btnStart').disabled",timeout=15000)
     pg.screenshot(path='/tmp/shot_title_mobile.png')
     sw=pg.evaluate("[document.documentElement.scrollWidth, innerWidth]"); ok(sw[0]<=sw[1],'title horizontal scroll')
-    pg.tap('#btnStart'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
+    pg.tap('#btnStart'); pg.wait_for_selector('#courses:not(.hidden)')
+    sw=pg.evaluate("[document.documentElement.scrollWidth, innerWidth]"); ok(sw[0]<=sw[1],'course select horizontal scroll')
+    pg.screenshot(path='/tmp/shot_courses_mobile.png')
+    pg.tap('#courseGrid .course >> nth=0'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
     pg.evaluate("window.__mk.invincible=true")
     pg.wait_for_timeout(800)
     n0=pg.evaluate("window.__mk.player.bulletsOut")
@@ -84,6 +107,10 @@ with sync_playwright() as p:
     box=pg.evaluate("(()=>{const b=document.getElementById('btnBomb').getBoundingClientRect();return [b.right,b.bottom,innerWidth,innerHeight]})()")
     ok(box[0]<=box[2] and box[1]<=box[3],'bomb button on screen')
     pg.wait_for_timeout(1500); pg.screenshot(path='/tmp/shot_play_mobile.png')
+    # top bar must fit on a phone even with 8 enemies
+    pg.evaluate("window.__mk.startCourse('space',19)"); pg.wait_for_timeout(300)
+    hb=pg.evaluate("(()=>{const r=document.getElementById('btnPause').getBoundingClientRect(), s=document.getElementById('hudStage').getBoundingClientRect(); return [s.left, r.right, innerWidth]})()")
+    ok(hb[0]>=0 and hb[1]<=hb[2], f'HUD fits the phone width {hb}')
     ok(not errs,'mobile errors: '+'; '.join(errs[:5]))
     b.close()
 print('FAILS:',len(fails)); sys.exit(1 if fails else 0)
