@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '1.3.0';
+const VERSION = '1.3.1';
 
 // ---------- stages (interior 11 x 15; border walls are added) ----------
 // . floor  X blue crystal (unbreakable)  o amber crystal (breakable)  P player
@@ -33,7 +33,7 @@ const TYPES = {
   shadow:    {name:'影ルル', note:'なんでもできる', sprite:'shadow', speed:2.6, cd:0.75, maxB:4, bs:5.2, bounce:1, aim:'bank', samples:56, err:0.02, pts:800, move:'hunt', bombs:2, dodge:0.75},
 };
 const DIGIT = {1:'apprentice',2:'mushroom',3:'sniper',4:'bomber',5:'stealth',6:'dodger',7:'rapid',8:'shadow'};
-const PLAYER = {speed:2.7, maxB:5, bs:4.6, bounce:1, bombs:2, cd:0.16, hitR:0.24};
+const PLAYER = {speed:3.15, maxB:5, bs:4.6, bounce:1, bombs:2, cd:0.16, hitR:0.24};
 const ENEMY_HIT_R = 0.34, BODY_R = 0.31, CORE_R = 0.07, BOMB_R = 1.75;
 
 // ---------- assets ----------
