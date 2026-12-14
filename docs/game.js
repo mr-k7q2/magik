@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '2.1.0';
+const VERSION = '2.1.1';
 
 // ---------- courses (stage maps come from stages.js, made by tools/genstages.js) ----------
 // interior 11 x 15: . floor  X wall  o breakable  P player
@@ -943,7 +943,8 @@ function openStages(c){
   for (let i = 0; i < n; i++){
     const b = document.createElement('button'), open = i <= P.reached, done = P.done.includes(i);
     b.className = 'stg' + (done ? ' done' : '') + (open ? '' : ' locked'); b.dataset.stage = i; b.disabled = !open;
-    b.innerHTML = `<b>${i + 1}</b><small>${done ? 'クリア' : open ? 'あそべる' : 'ロック'}</small>`;
+    if (open) b.innerHTML = `<b>${i + 1}</b><small>${done ? 'クリア' : 'あそべる'}</small>`;
+    else { b.innerHTML = '<b>？</b>'; b.setAttribute('aria-label', 'まだあそべないステージ'); } // locked: no number, no content
     if (open) b.onclick = () => startCourse(c.id, i);
     g.appendChild(b);
   }

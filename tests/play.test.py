@@ -17,6 +17,8 @@ with sync_playwright() as p:
     pg.click('#courseGrid .course >> nth=0'); pg.wait_for_selector('#stages:not(.hidden)')
     ok(pg.locator('#stageGrid .stg').count()==5 and pg.locator('#stageGrid .stg.locked').count()==4, 'forest: 5 stages, only stage 1 open on a fresh device')
     pg.screenshot(path='/tmp/shot_stages_desktop.png')
+    lk=pg.evaluate("[...document.querySelectorAll('#stageGrid .stg.locked')].map(b=>[b.textContent.trim(), b.disabled])")
+    ok(all(x==['？',True] for x in lk), f'locked stages show only ？ and cannot be pressed {lk}')
     pg.click('#stageGrid .stg >> nth=0'); pg.wait_for_function("window.__mk.state==='play'",timeout=5000)
     ok(pg.evaluate("window.__mk.course")=='forest','first card starts the forest course')
     pg.wait_for_timeout(1500)
