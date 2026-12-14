@@ -27,8 +27,8 @@ body{font-family:"Hiragino Maru Gothic ProN","Rounded Mplus 1c","M PLUS Rounded 
 .lineup{display:flex;align-items:flex-end;justify-content:center;gap:2px;max-width:min(560px,96vw);flex-wrap:wrap}
 .rider{position:relative;display:flex;flex-direction:column;align-items:center;animation:float 3.2s steps(24) infinite;filter:drop-shadow(0 10px 4px rgba(0,0,0,.45))}
 .rider img{display:block;width:auto}
-.rider img{height:var(--h);width:var(--h)}
-.lineup{--h:clamp(70px,16vw,110px)}
+.rider img{height:var(--h);width:auto}
+.lineup{--h:clamp(66px,15vw,104px);max-width:min(96vw,calc(var(--h) * 4 + 80px))}
 .lineup{gap:10px 14px;padding-bottom:6px}
 @keyframes float{0%,100%{transform:translateY(0) rotate(-2deg)}50%{transform:translateY(-7px) rotate(2deg)}}
 @media (prefers-reduced-motion:reduce){.rider,.logo span{animation:none}}

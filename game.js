@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 
 // ---------- stages (interior 11 x 15; border walls are added) ----------
 // . floor  X blue crystal (unbreakable)  o amber crystal (breakable)  P player
@@ -37,7 +37,7 @@ const PLAYER = {speed:2.7, maxB:5, bs:4.6, bounce:1, bombs:2, cd:0.16, hitR:0.24
 const ENEMY_HIT_R = 0.34, BODY_R = 0.31, CORE_R = 0.07, BOMB_R = 1.75;
 
 // ---------- assets ----------
-const ASSETS = ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid','floorA','floorB','floorC','wallA','wallB','amberA','amberB','amberC','orb','bomb','boom','starBig','starS','broom'];
+const ASSETS = ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid','floorA','floorB','floorC','wallA','wallB','amberA','amberB','amberC','orb','bomb','boom','starBig','starS'];
 const IMG = {};
 function loadAssets(onProg){
   let done = 0;
@@ -321,7 +321,6 @@ function puff(x, y, n, s){
 }
 function spark(x, y){ for (let i = 0; i < 3; i++) parts.push({k:'spark', x, y, vx: rng(-2, 2), vy: rng(-2, 2), t: 0, life: 0.25}); }
 function poofDeath(w){
-  parts.push({k:'broom', x: w.rx, y: w.ry, face: w.face, t: 0, life: 1.0, vr: w.face * rng(2, 4)});
   for (let i = 0; i < 7; i++){ const a = i / 7 * Math.PI * 2; parts.push({k:'smoke', x: w.rx + Math.cos(a) * 0.25, y: w.ry - 0.85 + Math.sin(a) * 0.2, vx: Math.cos(a) * 1.1, vy: Math.sin(a) * 0.8 - 0.4, t: 0, life: rng(0.6, 0.9), s: rng(0.35, 0.55)}); }
   for (let i = 0; i < 6; i++){ const a = rng(Math.PI * 2); parts.push({k:'star', x: w.rx, y: w.ry - 0.9, vx: Math.cos(a) * rng(1.5, 3), vy: Math.sin(a) * rng(1.5, 3) - 1.5, t: 0, life: rng(0.7, 1.0), rot: rng(6), vr: rng(-8, 8), s: rng(0.22, 0.4)}); }
   marks.push({x: w.x, y: w.y, s: 0.8, k: w.kind === 'player' ? 'pstar' : 'star', rot: rng(6)});
@@ -730,54 +729,20 @@ function drawWall(cx, cy){
   }
 }
 
-// Side-saddle composite (stopgap until real riding art): the broom crosses the hips,
-// the legs are shortened and swung to one side behind the broom.
-// HIP = where the waist/hips are, as a fraction of the sprite's height from the top.
-const HIP = {hero:0.64, apprentice:0.66, mushroom:0.63, sniper:0.66, bomber:0.64, stealth:0.66, dodger:0.62, rapid:0.66, shadow:0.64};
-const LEG = {}; // lower part of each sprite, faded out so the feet vanish behind the broom
-function legCanvas(im, key){
-  if (LEG[key]) return LEG[key];
-  const hipPx = Math.round(im.height * (HIP[key] || 0.65)), lh = im.height - hipPx;
-  const c = document.createElement('canvas'); c.width = im.width; c.height = lh;
-  const x = c.getContext('2d'); x.drawImage(im, 0, hipPx, im.width, lh, 0, 0, im.width, lh);
-  x.globalCompositeOperation = 'destination-in';
-  const g = x.createLinearGradient(0, 0, 0, lh); g.addColorStop(0, '#000'); g.addColorStop(0.28, '#000'); g.addColorStop(0.5, 'rgba(0,0,0,0)');
-  x.fillStyle = g; x.fillRect(0, 0, im.width, lh);
-  return LEG[key] = c;
-}
-function drawRider(c, im, key, bm, h, face, scx, scy){
-  const iw = im.width, ih = im.height, wd = h * iw / ih;
-  const hip = HIP[key] || 0.65, hipPx = ih * hip, upH = h * hip, loH = h * (1 - hip);
-  const bw = h * 0.86, bh = bw * bm.height / bm.width;
-  const sit = h * 0.05; // hip line sits a little below the stick
-  c.save(); c.scale(scx * face, scy);
-  // legs: squashed and swung forward-sideways, behind everything
-  c.save(); c.translate(0, sit - 1); c.transform(1, 0, 0.55, 1, 0, 0);
-  c.drawImage(legCanvas(im, key), -wd / 2, 0, wd, loH * 0.62);
-  c.restore();
-  // upper body down to the hips
-  c.drawImage(im, 0, 0, iw, hipPx, -wd / 2, sit - upH, wd, upH);
-  c.restore();
-  // broom across the lap, in front
-  c.save(); c.scale(face, 1);
-  c.drawImage(bm, -bw * 0.58, -bh * 0.62, bw, bh * 1.25);
-  c.restore();
-}
-
+// Riding sprites face left (handle forward on the left); flip to face right.
 function drawActor(a, frame){
   if (a.k === 'b') return drawBomb(a.o, frame);
   const w = a.o, im = spriteFor(w);
-  const key = w.kind === 'player' ? 'hero' : w.def.sprite;
   const q = frame + w.id * 7;               // per-actor stop-motion jitter seed
   const tq = Math.floor(simTime * 12) / 12; // stop-motion clock (12 fps)
-  const h = T * 1.72;
+  const h = T * 1.62, wd = h * im.width / im.height;
   // slow float up and down; the ground ring stays put
-  const lift = T * 0.5 + Math.sin(tq * 1.9 + w.id * 1.7) * T * 0.07;
+  const lift = T * 0.36 + Math.sin(tq * 1.9 + w.id * 1.7) * T * 0.07;
   let rot = w.tilt + (hash(q) - 0.5) * 0.025, scx = 1, scy = 1;
   const br = Math.sin(tq * 1.9 + w.id * 1.7 + 1.3) * 0.014; scy += br; scx -= br;
   if (w.recoil > 0){ scy -= 0.1 * w.recoil; scx += 0.1 * w.recoil; }
   let alpha = 1, drop = 0;
-  if (!w.alive){ const t = w.dying / 0.22; scy = 1 - 0.75 * t; scx = 1 + 0.45 * t; rot = 0; drop = t * T * 0.15; }
+  if (!w.alive){ const t = w.dying / 0.22; scy = 1 - 0.75 * t; scx = 1 + 0.45 * t; rot = 0; drop = t * T * 0.2; }
   if (w.kind === 'enemy' && w.def.invis){
     alpha = w.fireFlash > 0 ? 0.35 + w.fireFlash : (!w.alive ? 1 : 0.05 + (hash(q) < 0.08 ? 0.12 : 0));
   }
@@ -785,8 +750,8 @@ function drawActor(a, frame){
   ctx.globalAlpha = Math.min(1, alpha);
   ctx.translate(sx(w.rx), sy(w.ry) - lift + drop);
   ctx.rotate(rot);
-  if (w.alive) drawRider(ctx, im, key, key === 'shadow' ? BROOM_DARK : IMG.broom, h, w.face, scx, scy);
-  else { const wd = h * im.width / im.height; ctx.scale(scx * w.face, scy); ctx.drawImage(im, 0, 0, im.width, im.height * HIP[key], -wd / 2, h * 0.05 - h * HIP[key], wd, h * HIP[key]); }
+  ctx.scale(-scx * w.face, scy);
+  ctx.drawImage(im, -wd / 2, -h, wd, h);
   ctx.restore();
 }
 
@@ -806,7 +771,7 @@ function drawBomb(b, frame){
   }
 }
 
-let ORB_ENEMY = null, BROOM_DARK = null;
+let ORB_ENEMY = null;
 function drawBullet(b){
   const x = sx(b.x), y = sy(b.y) - T * 0.3;
   for (let i = 0; i < b.trail.length; i += 2){
@@ -850,11 +815,6 @@ function drawPart(p, frame){
     const s = T * p.s;
     ctx.save(); ctx.globalAlpha = 1 - k; ctx.translate(x, y); ctx.rotate(p.rot + p.vr * t);
     ctx.drawImage(IMG.amberB, -s / 2, -s / 2, s, s); ctx.restore();
-  } else if (p.k === 'broom'){
-    const lift = Math.max(0, T * 0.5 - 3.2 * t * t * T), bw = T * 1.48, bh = bw * IMG.broom.height / IMG.broom.width;
-    ctx.save(); ctx.globalAlpha = 1 - Math.max(0, (k - 0.6) / 0.4);
-    ctx.translate(sx(p.x), sy(p.y) - lift); ctx.rotate(lift > 0 ? p.vr * t : p.vr * 0.35); ctx.scale(p.face, 1);
-    ctx.drawImage(IMG.broom, -bw * 0.55, -bh * 0.5, bw, bh); ctx.restore();
   } else if (p.k === 'spark'){
     ctx.fillStyle = `rgba(200,230,255,${1 - k})`;
     ctx.beginPath(); ctx.arc(sx(p.x + p.vx * t), sy(p.y + p.vy * t) - T * 0.3, T * 0.05, 0, 7); ctx.fill();
@@ -878,11 +838,7 @@ function updateHUD(){
 const RIDER_URL = {};
 function riderURL(key){
   if (RIDER_URL[key]) return RIDER_URL[key];
-  const im = key === 'shadow' ? IMG.shadow : IMG[key], h = 180;
-  const c = document.createElement('canvas'); c.width = 200; c.height = 200;
-  const x = c.getContext('2d'); x.translate(96, 140);
-  drawRider(x, im, key, key === 'shadow' ? BROOM_DARK : IMG.broom, h, 1, 1, 1);
-  return RIDER_URL[key] = c.toDataURL('image/png');
+  return RIDER_URL[key] = key === 'shadow' ? IMG.shadow.toDataURL('image/png') : 'assets/' + key + '.png';
 }
 function rider(key, k){
   const d = document.createElement('div'); d.className = 'rider'; d.style.animationDelay = (-k * 0.37) + 's';
@@ -952,7 +908,6 @@ window.addEventListener('resize', () => { if (grid.length) layout(); });
 loadAssets((d, n) => { $('btnStart').textContent = `よみこみ中… ${Math.round(d / n * 100)}%`; }).then(() => {
   IMG.shadow = tinted(IMG.hero, 'rgba(46,24,72,0.68)');
   ORB_ENEMY = tinted(IMG.orb, 'rgba(255,70,120,0.5)');
-  BROOM_DARK = tinted(IMG.broom, 'rgba(46,24,72,0.55)');
   const lu = $('lineup');
   ['hero','apprentice','mushroom','sniper','bomber','stealth','dodger','rapid'].forEach((n, k) => lu.appendChild(rider(n, k)));
   $('btnStart').disabled = false; $('btnStart').textContent = 'スタート';
