@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '2.0.0';
+const VERSION = '2.1.0';
 
 // ---------- courses (stage maps come from stages.js, made by tools/genstages.js) ----------
 // interior 11 x 15: . floor  X wall  o breakable  P player
@@ -32,6 +32,10 @@ const TYPES = {
 };
 const DIGIT = {1:'apprentice',2:'mushroom',3:'sniper',4:'bomber',5:'stealth',6:'dodger',7:'rapid',8:'shadow'};
 const PLAYER = {speed:3.15, maxB:5, bs:4.6, bounce:1, bombs:2, cd:0.16, hitR:0.24};
+// Heights above the floor, in tiles (drawing only). Logic is 2D on the floor: the ring and the
+// bullet's shadow are where hits are judged; the orb and the rider's hands are drawn at HAND_H above them.
+const RIDER_H = 1.62, RIDER_LIFT = 0.22, HAND_FRAC = 0.32, HAND_X = 0.25; // hand: 32% up the sprite, 25% of its width forward
+const HAND_H = RIDER_LIFT + RIDER_H * HAND_FRAC;
 const ENEMY_HIT_R = 0.34, BODY_R = 0.31, CORE_R = 0.07, BOMB_R = 1.75;
 
 // ---------- assets ----------
@@ -89,7 +93,12 @@ const DEBUG = /[?&]debug/.test(location.search);
 // per-course progress: {reached: next stage index to play, cleared, best}
 let SAVE = {};
 try { SAVE = JSON.parse(localStorage.getItem('magik.courses') || '{}') || {}; } catch (e) { SAVE = {}; }
-const prog = id => (SAVE[id] = Object.assign({reached: 0, cleared: false, best: 0}, SAVE[id] || {}));
+// reached = highest unlocked stage index; done = cleared stage indices
+const prog = id => {
+  const P = SAVE[id] = Object.assign({reached: 0, cleared: false, best: 0}, SAVE[id] || {});
+  if (!Array.isArray(P.done)) P.done = Array.from({length: P.reached}, (_, i) => i).concat(P.cleared ? [courseById(id).stages.length - 1] : []);
+  return P;
+};
 function persist(){ try { localStorage.setItem('magik.courses', JSON.stringify(SAVE)); } catch (e) {} }
 
 const rng = (a = 1, b) => b === undefined ? Math.random() * a : a + Math.random() * (b - a);
@@ -223,16 +232,19 @@ function fire(w, ang){
   const vx = Math.cos(ang), vy = Math.sin(ang);
   const sx = w.x + vx * (BODY_R + 0.14), sy = w.y + vy * (BODY_R + 0.14);
   w.recoil = 1; w.face = vx >= 0 ? 1 : -1; w.fireFlash = 0.5;
-  if (solidAt(sx, sy)){ puff(sx, sy, 3, 0.25); beep('poof'); return true; }
+  if (solidAt(sx, sy)){ puff(w.rx + w.face * handOffset(w), w.ry - HAND_H, 3, 0.25); beep('poof'); return true; }
   const sp = def.bs * (isP ? 1 : D.bs);
-  bullets.push({x: sx, y: sy, vx: vx * sp, vy: vy * sp, owner: w, bounce: def.bounce, age: 0, alive: true, enemy: !isP, fast: sp > 7, trail: []});
+  const hx = w.rx + w.face * handOffset(w), hy = w.ry;
+  bullets.push({x: sx, y: sy, vx: vx * sp, vy: vy * sp, owner: w, bounce: def.bounce, age: 0, alive: true, enemy: !isP, fast: sp > 7, trail: [], hx, hy, ox: sx, oy: sy});
+  parts.push({k:'muzzle', x: hx, y: hy, t: 0, life: 0.18, enemy: !isP});
   w.bulletsOut++;
   beep('shoot');
   return true;
 }
+function handOffset(w){ const im = spriteFor(w); return RIDER_H * im.width / im.height * HAND_X; }
 function killBullet(b, fx){
   if (!b.alive) return; b.alive = false; b.owner.bulletsOut = Math.max(0, b.owner.bulletsOut - 1);
-  if (fx) puff(b.x, b.y, 3, 0.2);
+  if (fx) puff(b.x, b.y - HAND_H, 3, 0.2);
 }
 function stepBullet(b, dt){
   b.age += dt;
@@ -568,9 +580,11 @@ function update(dt){
   for (const w of wizards){ w.fireFlash = Math.max(0, w.fireFlash - dt); w.recoil = Math.max(0, w.recoil - dt * 6); }
   shake = Math.max(0, shake - dt);
   for (const w of wizards){
-    const k = 1 - Math.exp(-dt * 8);
+    const k = 1 - Math.exp(-dt * 24);
     w.rx += (w.x - w.rx) * k; w.ry += (w.y - w.ry) * k;
-    const lean = clamp((w.x - w.rx) * 0.75, -0.2, 0.2);
+    const vx = (w.x - (w.px === undefined ? w.x : w.px)) / dt; w.px = w.x;
+    w.vxs = (w.vxs || 0) + (vx - (w.vxs || 0)) * (1 - Math.exp(-dt * 6));
+    const lean = clamp(w.vxs * 0.055, -0.2, 0.2);
     w.tilt += (lean - w.tilt) * (1 - Math.exp(-dt * 5));
   }
   for (const p of parts) p.t += dt;
@@ -625,7 +639,8 @@ function onStageClear(){
   const P = prog(course.id), last = stageIdx === course.stages.length - 1;
   let extra = '';
   if ((stageIdx + 1) % 5 === 0 && !last){ lives++; extra = '\n残機 +1'; }
-  P.reached = Math.max(P.reached, Math.min(stageIdx + 1, course.stages.length - 1));
+  P.reached = Math.max(P.reached, Math.min(stageIdx + 1, course.stages.length - 1)); // unlock the next stage
+  if (!P.done.includes(stageIdx)) P.done.push(stageIdx);
   if (last) P.cleared = true;
   P.best = Math.max(P.best, score); persist();
   updateHUD();
@@ -639,7 +654,7 @@ function onStageClear(){
 function gameOver(){
   const P = prog(course.id); P.best = Math.max(P.best, score); persist();
   state = 'over';
-  showCard('ゲームオーバー', `スコア ${score}\n${stageLabel()}`, [], [['このステージから', () => startCourse(course.id, stageIdx)], ['コース選択へ', () => openCourses()]], 0);
+  showCard('ゲームオーバー', `スコア ${score}\n${stageLabel()}`, [], [['このステージから', () => startCourse(course.id, stageIdx)], ['ステージ選択へ', () => openStages(course)]], 0);
 }
 
 // ---------- render ----------
@@ -744,9 +759,9 @@ function drawActor(a, frame){
   const w = a.o, im = spriteFor(w);
   const q = frame + w.id * 7;               // per-actor stop-motion jitter seed
   const tq = Math.floor(simTime * 12) / 12; // stop-motion clock (12 fps)
-  const h = T * 1.62, wd = h * im.width / im.height;
+  const h = T * RIDER_H, wd = h * im.width / im.height;
   // slow float up and down; the ground ring stays put
-  const lift = T * 0.36 + Math.sin(tq * 1.9 + w.id * 1.7) * T * 0.07;
+  const lift = T * RIDER_LIFT + Math.sin(tq * 1.9 + w.id * 1.7) * T * 0.05;
   let rot = w.tilt + (hash(q) - 0.5) * 0.025, scx = 1, scy = 1;
   const br = Math.sin(tq * 1.9 + w.id * 1.7 + 1.3) * 0.014; scy += br; scx -= br;
   if (w.recoil > 0){ scy -= 0.1 * w.recoil; scx += 0.1 * w.recoil; }
@@ -782,11 +797,13 @@ function drawBomb(b, frame){
 
 let ORB_ENEMY = null;
 function drawBullet(b){
-  const x = sx(b.x), y = sy(b.y) - T * 0.3;
+  // just after firing, the orb slides from the hand to its real (logic) position
+  const e = 1 - Math.min(1, b.age / 0.09);
+  const x = sx(b.x + (b.hx - b.ox) * e), y = sy(b.y + (b.hy - b.oy) * e) - T * HAND_H;
   for (let i = 0; i < b.trail.length; i += 2){
     const a = (i / b.trail.length) * 0.35;
     ctx.fillStyle = b.enemy ? `rgba(255,120,150,${a})` : `rgba(140,200,255,${a})`;
-    ctx.beginPath(); ctx.arc(sx(b.trail[i]), sy(b.trail[i + 1]) - T * 0.3, T * 0.08 * (i / b.trail.length + 0.4), 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx(b.trail[i]), sy(b.trail[i + 1]) - T * HAND_H, T * 0.08 * (i / b.trail.length + 0.4), 0, 7); ctx.fill();
   }
   ctx.save(); ctx.globalCompositeOperation = 'lighter';
   const g = ctx.createRadialGradient(x, y, 0, x, y, T * 0.42);
@@ -826,7 +843,11 @@ function drawPart(p, frame){
     ctx.drawImage(IMG[course.id + '_brk'], -s / 2, -s / 2, s, s); ctx.restore();
   } else if (p.k === 'spark'){
     ctx.fillStyle = `rgba(200,230,255,${1 - k})`;
-    ctx.beginPath(); ctx.arc(sx(p.x + p.vx * t), sy(p.y + p.vy * t) - T * 0.3, T * 0.05, 0, 7); ctx.fill();
+    ctx.beginPath(); ctx.arc(sx(p.x + p.vx * t), sy(p.y + p.vy * t) - T * HAND_H, T * 0.05, 0, 7); ctx.fill();
+  } else if (p.k === 'muzzle'){
+    const r = T * (0.12 + 0.22 * k);
+    ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k;
+    ctx.fillStyle = p.enemy ? '#ff7aa8' : '#9fd8ff'; ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y) - T * HAND_H, r, 0, 7); ctx.fill(); ctx.restore();
   }
 }
 
@@ -886,7 +907,7 @@ function showIntro(){
 
 function startCourse(id, from){
   course = courseById(id); score = 0; lives = 3;
-  $('title').classList.add('hidden'); $('courses').classList.add('hidden'); $('pause').classList.add('hidden'); hideCard();
+  $('title').classList.add('hidden'); $('courses').classList.add('hidden'); $('stages').classList.add('hidden'); $('pause').classList.add('hidden'); hideCard();
   $('hud').classList.remove('hidden'); bombBtn.classList.remove('hidden');
   startStage(from || 0, true); showIntro();
 }
@@ -897,7 +918,7 @@ function courseCard(c, i){
   for (const k of ['wall', 'brk']){ const im = document.createElement('img'); im.src = `assets/course/${c.id}_${k}.png`; im.alt = ''; th.appendChild(im); }
   const nm = document.createElement('div'); nm.className = 'cname'; nm.textContent = c.name;
   const info = document.createElement('div'); info.className = 'cinfo';
-  info.textContent = P.cleared ? `クリア ・ ${n}ステージ` : P.reached ? `ステージ ${P.reached + 1} / ${n}` : `${n}ステージ`;
+  info.textContent = P.cleared ? `クリア ・ ${n}ステージ` : `${P.done.length} / ${n} クリア`;
   const lv = document.createElement('div'); lv.className = 'clevel'; lv.textContent = '★'.repeat(i + 1) + '☆'.repeat(5 - i);
   b.append(th, nm, lv, info);
   if (P.cleared){ const badge = document.createElement('span'); badge.className = 'badge'; badge.textContent = 'クリア'; b.appendChild(badge); }
@@ -905,22 +926,31 @@ function courseCard(c, i){
   return b;
 }
 function openCourses(){
-  state = 'title'; hideCard(); $('pause').classList.add('hidden'); $('title').classList.add('hidden');
+  state = 'title'; hideCard(); $('pause').classList.add('hidden'); $('title').classList.add('hidden'); $('stages').classList.add('hidden');
   $('hud').classList.add('hidden'); bombBtn.classList.add('hidden');
   const g = $('courseGrid'); g.innerHTML = '';
   COURSES.forEach((c, i) => g.appendChild(courseCard(c, i)));
   $('courses').classList.remove('hidden');
 }
-function chooseCourse(c){
-  const P = prog(c.id);
-  if (!P.reached && !P.cleared){ startCourse(c.id, 0); return; }
-  const btns = [];
-  if (P.reached) btns.push([`つづきから（ステージ${P.reached + 1}）`, () => startCourse(c.id, P.reached)]);
-  btns.push(['はじめから', () => startCourse(c.id, 0)], ['もどる', () => {}]);
-  showCard(`${c.name}コース`, P.cleared ? `クリアずみ\nベスト ${P.best}` : `ベスト ${P.best}`, [], btns, 0);
+function chooseCourse(c){ openStages(c); }
+function openStages(c){
+  state = 'title'; hideCard(); $('pause').classList.add('hidden'); $('courses').classList.add('hidden'); $('title').classList.add('hidden');
+  $('hud').classList.add('hidden'); bombBtn.classList.add('hidden');
+  const P = prog(c.id), n = c.stages.length;
+  $('stagesBand').textContent = `${c.name}コース`;
+  $('stagesInfo').textContent = `クリア ${P.done.length} / ${n}${P.best ? ' ・ ベスト ' + P.best : ''}`;
+  const g = $('stageGrid'); g.innerHTML = '';
+  for (let i = 0; i < n; i++){
+    const b = document.createElement('button'), open = i <= P.reached, done = P.done.includes(i);
+    b.className = 'stg' + (done ? ' done' : '') + (open ? '' : ' locked'); b.dataset.stage = i; b.disabled = !open;
+    b.innerHTML = `<b>${i + 1}</b><small>${done ? 'クリア' : open ? 'あそべる' : 'ロック'}</small>`;
+    if (open) b.onclick = () => startCourse(c.id, i);
+    g.appendChild(b);
+  }
+  $('stages').classList.remove('hidden');
 }
 function toTitle(){
-  state = 'title'; hideCard(); $('pause').classList.add('hidden'); $('courses').classList.add('hidden');
+  state = 'title'; hideCard(); $('pause').classList.add('hidden'); $('courses').classList.add('hidden'); $('title').classList.add('hidden');
   $('hud').classList.add('hidden'); bombBtn.classList.add('hidden'); $('title').classList.remove('hidden');
   titleBest();
 }
@@ -930,7 +960,8 @@ function closePause(){ if (state !== 'pause') return; state = 'play'; $('pause')
 $('btnPause').addEventListener('click', openPause);
 $('btnResume').addEventListener('click', closePause);
 $('btnPauseClose').addEventListener('click', closePause);
-$('btnToTitle').addEventListener('click', openCourses);
+$('btnToTitle').addEventListener('click', () => openStages(course));
+$('btnStagesClose').addEventListener('click', openCourses);
 $('btnCoursesClose').addEventListener('click', toTitle);
 $('btnSound').addEventListener('click', () => { soundOn = !soundOn; try { localStorage.setItem('magik.sound', soundOn ? 'on' : 'off'); } catch (e) {} $('btnSound').textContent = '音: ' + (soundOn ? 'ON' : 'OFF'); });
 $('btnSound').textContent = '音: ' + (soundOn ? 'ON' : 'OFF');
@@ -966,7 +997,7 @@ if (DEBUG) window.__mk = {
   get stage(){ return stageIdx; }, get course(){ return course.id; }, COURSES, botInput: null,
   get score(){ return score; }, get lives(){ return lives; },
   get player(){ return player; }, get wizards(){ return wizards; }, get bullets(){ return bullets; }, get bombs(){ return bombs; }, get grid(){ return grid; },
-  invincible: false, TYPES, COLS, ROWS, startCourse, openCourses, get save(){ return SAVE; },
+  invincible: false, TYPES, COLS, ROWS, startCourse, openCourses, openStages: id => openStages(courseById(id)), get save(){ return SAVE; },
   startStage: (i, cid) => { if (cid) course = courseById(cid); startStage(i, true); state = 'play'; hideCard(); },
   update, render, fire: (a) => fire(player, a), placeBomb: () => placeBomb(player), trace,
   killAll: () => { for (const w of wizards) if (w.kind === 'enemy') hitWizard(w, player); },

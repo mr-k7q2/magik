@@ -54,7 +54,7 @@ body{font-family:"Hiragino Maru Gothic ProN","Rounded Mplus 1c","M PLUS Rounded 
 .close{position:absolute;right:8px;top:6px;width:34px;height:34px;border-radius:50%;border:3px solid #2b1a12;background:#fdf3e1;font-size:20px;font-weight:900;line-height:1;cursor:pointer;z-index:2}
 
 /* course select */
-#courses{justify-content:flex-start;overflow-y:auto;padding:calc(14px + env(safe-area-inset-top)) 12px calc(20px + env(safe-area-inset-bottom))}
+#courses,#stages{justify-content:flex-start;overflow-y:auto;padding:calc(14px + env(safe-area-inset-top)) 12px calc(20px + env(safe-area-inset-bottom))}
 .cselect{position:relative;background:#fdf3e1;border:5px solid #2b1a12;border-radius:20px;box-shadow:0 7px 0 #0c0806;width:min(720px,100%);overflow:hidden;margin:auto 0}
 .cgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;padding:12px}
 @media (min-width:640px){.cgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
@@ -68,3 +68,13 @@ body{font-family:"Hiragino Maru Gothic ProN","Rounded Mplus 1c","M PLUS Rounded 
 .cinfo{font-size:13px;font-weight:700;color:#6b4a36}
 .course .badge{position:absolute;top:6px;left:6px;background:#ffd75e;border:2px solid #2b1a12;border-radius:10px;padding:0 8px;font-weight:900;font-size:13px}
 .course.done{background:#fff2c8}
+
+/* stage select */
+.sinfo{font-weight:900;font-size:14px;color:#6b4a36;padding:10px 14px 0;text-align:center}
+.sgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;padding:12px}
+.stg{font:inherit;color:#2b1a12;background:#fff8ea;border:3px solid #2b1a12;border-radius:12px;box-shadow:0 3px 0 #0c0806;min-height:56px;padding:4px 0;display:flex;flex-direction:column;align-items:center;justify-content:center;cursor:pointer}
+.stg b{font-size:22px;line-height:1}
+.stg small{font-size:10px;font-weight:700;color:#6b4a36}
+.stg.done{background:#ffd75e}
+.stg.locked{background:#d8cfc2;color:#8a8072;box-shadow:none;border-style:dashed;cursor:default}
+.stg:not(.locked):active{transform:translateY(2px);box-shadow:0 1px 0 #0c0806}
