@@ -21,6 +21,7 @@ node tests/maps.test.js                 # 77ステージの形・つながり・
 cd docs && python3 -m http.server 8765  # 別の端末で
 python3 tests/play.test.py              # Playwright: 全ステージを動かす・タップ/ドラッグ/爆弾・保存とつづきから・横スクロールなし
 python3 tests/courses.test.py           # 無敵の自動プレイヤーが77ステージ全部をクリアできるか・壁にはまる敵がいないか
+python3 tests/human.test.py             # 敵の弾への反応が人間らしいか（反応の遅れ・当たることもある・毎回ちがう・遠くの弾には鈍い）
 ```
 
 ## 公開

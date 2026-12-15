@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '2.2.0';
+const VERSION = '2.3.0';
 
 // ---------- courses (stage maps come from stages.js, made by tools/genstages.js) ----------
 // interior 11 x 15: . floor  X wall  o breakable  P player
@@ -477,26 +477,82 @@ function aiThink(w){
   }
 }
 
+// ---------- human-like reactions to orbs ----------
+// Each enemy notices an orb only after a reaction delay, misjudges its path a little (sometimes a lot),
+// reacts to near orbs sooner than far ones (and may miss far ones), sometimes freezes or dodges the
+// wrong way, and keeps a dodge going for a while instead of re-solving every frame.
+// Skill rises with course and stage (g: 0 = first forest stage, 1 = last space stage) but is never perfect.
+function humanity(w, dodgeSkill){
+  const ci = COURSES.indexOf(course), n = course.stages.length;
+  const g = (ci + (n > 1 ? stageIdx / (n - 1) : 0)) / COURSES.length;
+  const good = dodgeSkill >= 0.7; // dodger / shadow are better at it
+  return {
+    delay: (good ? 0.26 : 0.34) * (1 - 0.4 * g),            // seconds before an orb is noticed (median)
+    angErr: (good ? 0.22 : 0.30) * (1 - 0.45 * g),          // radians of misread direction (1 sigma)
+    spdErr: 0.22 * (1 - 0.4 * g),                           // misread speed (fraction)
+    range: (good ? 3.6 : 2.8) + 1.2 * g,                    // tiles: orbs farther than this get noticed late or not at all
+    miss: (good ? 0.12 : 0.24) * (1 - 0.45 * g),            // chance to not react to a noticed orb at all
+    wrong: 0.14 * (1 - 0.4 * g),                            // chance to dodge the wrong way
+  };
+}
+function gauss(){ return (rng() + rng() + rng() - 1.5) * 1.41; }
+function perceive(w, dodgeSkill){
+  const now = simTime;
+  if (w.dodge && w.dodge.until > now) return w.dodge;        // committed to a dodge already
+  const H = humanity(w, dodgeSkill);
+  const per = w.per || (w.per = new Map());
+  for (const [b] of per) if (!b.alive) per.delete(b);
+  for (const b of bullets){
+    if (!b.alive || (b.owner === w && b.age < 0.3)) continue;
+    const d = Math.hypot(b.x - w.x, b.y - w.y);
+    let rec = per.get(b);
+    const sxv = Math.sign(b.vx), syv = Math.sign(b.vy);
+    if (rec && (rec.sx !== sxv || rec.sy !== syv)){ per.delete(b); rec = null; } // it bounced: has to be read again
+    if (!rec){
+      if (d > H.range * 2.4) continue;                         // too far to register yet
+      const far = clamp((d - H.range) / H.range, 0, 1);
+      const big = rng() < 0.12 ? 3 : 1;                        // now and then a bad misread
+      rec = {at: now + H.delay * (0.55 + rng() * 1.0) + far * 0.6,
+             ang: Math.atan2(b.vy, b.vx) + gauss() * H.angErr * big,
+             spd: Math.hypot(b.vx, b.vy) * (1 + (rng() * 2 - 1) * H.spdErr),
+             ox: b.x + gauss() * 0.15, oy: b.y + gauss() * 0.15, t0: now,
+             ignore: rng() < H.miss + far * 0.45, sx: sxv, sy: syv};
+      per.set(b, rec);
+    }
+    if (rec.ignore || now < rec.at) continue;
+    // predicted path from what was seen when it was noticed (straight line, no bounces)
+    const vx = Math.cos(rec.ang) * rec.spd, vy = Math.sin(rec.ang) * rec.spd;
+    const bx = rec.ox + vx * (now - rec.t0), by = rec.oy + vy * (now - rec.t0);
+    const rx = w.x - bx, ry = w.y - by, v2 = vx * vx + vy * vy;
+    const t = (rx * vx + ry * vy) / v2;
+    if (t < 0 || t > 0.9 * dodgeSkill + 0.35) continue;
+    const px = bx + vx * t - w.x, py = by + vy * t - w.y, pd = Math.hypot(px, py);
+    if (pd > 0.8) continue;
+    // react — but not the same way every time
+    let nx = -px, ny = -py, nl = Math.hypot(nx, ny);
+    if (nl < 0.05){ const s = rng() < 0.5 ? 1 : -1; nx = -vy * s; ny = vx * s; nl = Math.hypot(nx, ny); }
+    nx /= nl; ny /= nl;
+    const r = rng();
+    if (r < H.wrong){ nx = -nx; ny = -ny; }                      // panics the wrong way
+    else if (r < H.wrong + 0.15){ const sp = Math.sqrt(v2); nx = nx * 0.5 + vx / sp * 0.7; ny = ny * 0.5 + vy / sp * 0.7; } // backs away along the shot
+    const turn = gauss() * 0.35, c = Math.cos(turn), sn = Math.sin(turn);
+    const k = 1.6 * (0.7 + rng() * 0.6);
+    w.dodge = {mx: (nx * c - ny * sn) * k, my: (nx * sn + ny * c) * k, until: now + 0.22 + rng() * 0.4};
+    return w.dodge;
+  }
+  return null;
+}
+
 function aiMove(w, dt){
   const def = w.def, D = diff();
   let mx = 0, my = 0;
   const speed = def.speed * D.spd;
-  // danger: bullets
+  // danger: bullets — reacted to like a person, not a machine (see perceive())
   const dodgeSkill = def.dodge || (speed > 0 ? 0.25 : 0);
   let dodging = false;
   if (dodgeSkill > 0){
-    for (const b of bullets){
-      if (!b.alive || (b.owner === w && b.age < 0.3)) continue;
-      const rx = w.x - b.x, ry = w.y - b.y, v2 = b.vx * b.vx + b.vy * b.vy;
-      const t = (rx * b.vx + ry * b.vy) / v2;
-      if (t < 0 || t > 0.9 * dodgeSkill + 0.2) continue;
-      const px = b.x + b.vx * t - w.x, py = b.y + b.vy * t - w.y, d = Math.hypot(px, py);
-      if (d < 0.75){
-        let nx = -px, ny = -py, nl = Math.hypot(nx, ny);
-        if (nl < 0.01){ nx = -b.vy; ny = b.vx; nl = Math.hypot(nx, ny); }
-        mx += nx / nl * 1.6; my += ny / nl * 1.6; dodging = true;
-      }
-    }
+    const dv = perceive(w, dodgeSkill);
+    if (dv){ mx += dv.mx; my += dv.my; dodging = true; }
   }
   // danger: bombs
   for (const b of bombs){
