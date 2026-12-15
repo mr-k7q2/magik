@@ -71,8 +71,8 @@ with sync_playwright() as p:
       for (const w of mk.wizards) if (w.kind==='enemy') w.cd=999;
       mk.fire(0); const a=mk.bullets[mk.bullets.length-1]; for(let f=0;f<30;f++) mk.update(1/120);
       mk.fire(Math.PI); const b=mk.bullets[mk.bullets.length-1];
-      return {right:a.hx-p.rx, left:b.hx-p.rx}; }""")
-    print('hand',r); ok(0<r['right']<0.6 and -0.6<r['left']<0, 'bullet starts from the hand on the firing side')
+      return {right:a.hx-p.rx, left:b.hx-p.rx, hh:a.hh}; }""")
+    print('tip',r); ok(0<r['right']<0.8 and -0.8<r['left']<0 and r['hh']>1.0, 'orb starts at the wand tip (raised, on the firing side)')
     # progress is saved per course and offered as "continue"
     pg.evaluate("localStorage.removeItem('magik.courses')")
     pg.evaluate("window.__mk.startCourse('cave',0)"); pg.wait_for_timeout(1900)

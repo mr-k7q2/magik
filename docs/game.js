@@ -2,7 +2,7 @@
 // magik!!! — wizard arena (tanks-style). World units = tiles.
 (() => {
 const COLS = 13, ROWS = 17;
-const VERSION = '2.1.1';
+const VERSION = '2.2.0';
 
 // ---------- courses (stage maps come from stages.js, made by tools/genstages.js) ----------
 // interior 11 x 15: . floor  X wall  o breakable  P player
@@ -33,9 +33,12 @@ const TYPES = {
 const DIGIT = {1:'apprentice',2:'mushroom',3:'sniper',4:'bomber',5:'stealth',6:'dodger',7:'rapid',8:'shadow'};
 const PLAYER = {speed:3.15, maxB:5, bs:4.6, bounce:1, bombs:2, cd:0.16, hitR:0.24};
 // Heights above the floor, in tiles (drawing only). Logic is 2D on the floor: the ring and the
-// bullet's shadow are where hits are judged; the orb and the rider's hands are drawn at HAND_H above them.
-const RIDER_H = 1.62, RIDER_LIFT = 0.22, HAND_FRAC = 0.32, HAND_X = 0.25; // hand: 32% up the sprite, 25% of its width forward
+// bullet's shadow are where hits are judged. A fired orb appears at the wand tip and settles at
+// HAND_H (the riders' hands / chest), the height every orb flies at, so it crosses a rider's body right above its ring.
+const RIDER_H = 1.62, RIDER_LIFT = 0.22, HAND_FRAC = 0.38; // hands: 38% up the sprite
 const HAND_H = RIDER_LIFT + RIDER_H * HAND_FRAC;
+// wand tip in each sprite: [x, y] as a fraction of the sprite (sprites face left). Measured from the art.
+const WAND = {"hero": [0.101, 0.27], "apprentice": [0.186, 0.429], "mushroom": [0.198, 0.401], "sniper": [0.111, 0.443], "bomber": [0.113, 0.387], "stealth": [0.099, 0.423], "dodger": [0.187, 0.473], "rapid": [0.805, 0.469], "shadow": [0.101, 0.27]};
 const ENEMY_HIT_R = 0.34, BODY_R = 0.31, CORE_R = 0.07, BOMB_R = 1.75;
 
 // ---------- assets ----------
@@ -232,16 +235,22 @@ function fire(w, ang){
   const vx = Math.cos(ang), vy = Math.sin(ang);
   const sx = w.x + vx * (BODY_R + 0.14), sy = w.y + vy * (BODY_R + 0.14);
   w.recoil = 1; w.face = vx >= 0 ? 1 : -1; w.fireFlash = 0.5;
-  if (solidAt(sx, sy)){ puff(w.rx + w.face * handOffset(w), w.ry - HAND_H, 3, 0.25); beep('poof'); return true; }
+  const tip = wandTip(w);
+  if (solidAt(sx, sy)){ puff(tip.x, tip.y - tip.h, 3, 0.25); beep('poof'); return true; }
   const sp = def.bs * (isP ? 1 : D.bs);
-  const hx = w.rx + w.face * handOffset(w), hy = w.ry;
-  bullets.push({x: sx, y: sy, vx: vx * sp, vy: vy * sp, owner: w, bounce: def.bounce, age: 0, alive: true, enemy: !isP, fast: sp > 7, trail: [], hx, hy, ox: sx, oy: sy});
-  parts.push({k:'muzzle', x: hx, y: hy, t: 0, life: 0.18, enemy: !isP});
+  const hx = tip.x, hy = tip.y;
+  bullets.push({x: sx, y: sy, vx: vx * sp, vy: vy * sp, owner: w, bounce: def.bounce, age: 0, alive: true, enemy: !isP, fast: sp > 7, trail: [], hx, hy, hh: tip.h, ox: sx, oy: sy});
+  parts.push({k:'muzzle', x: hx, y: hy, h: tip.h, t: 0, life: 0.18, enemy: !isP});
   w.bulletsOut++;
   beep('shoot');
   return true;
 }
-function handOffset(w){ const im = spriteFor(w); return RIDER_H * im.width / im.height * HAND_X; }
+// wand tip on the floor plane (x, y) and its height above the floor (h), for the rider as drawn now
+function wandTip(w){
+  const im = spriteFor(w), key = w.kind === 'player' ? 'hero' : w.def.sprite, f = WAND[key] || [0.15, 0.4];
+  const wd = RIDER_H * im.width / im.height;
+  return {x: w.rx - w.face * (f[0] - 0.5) * wd, y: w.ry, h: RIDER_LIFT + RIDER_H * (1 - f[1])};
+}
 function killBullet(b, fx){
   if (!b.alive) return; b.alive = false; b.owner.bulletsOut = Math.max(0, b.owner.bulletsOut - 1);
   if (fx) puff(b.x, b.y - HAND_H, 3, 0.2);
@@ -797,9 +806,9 @@ function drawBomb(b, frame){
 
 let ORB_ENEMY = null;
 function drawBullet(b){
-  // just after firing, the orb slides from the hand to its real (logic) position
-  const e = 1 - Math.min(1, b.age / 0.09);
-  const x = sx(b.x + (b.hx - b.ox) * e), y = sy(b.y + (b.hy - b.oy) * e) - T * HAND_H;
+  // just after firing, the orb comes out of the wand tip and settles onto its real (logic) path at HAND_H
+  const e = 1 - Math.min(1, b.age / 0.12), ee = e * e * (3 - 2 * e);
+  const x = sx(b.x + (b.hx - b.ox) * ee), y = sy(b.y + (b.hy - b.oy) * ee) - T * (HAND_H + (b.hh - HAND_H) * ee);
   for (let i = 0; i < b.trail.length; i += 2){
     const a = (i / b.trail.length) * 0.35;
     ctx.fillStyle = b.enemy ? `rgba(255,120,150,${a})` : `rgba(140,200,255,${a})`;
@@ -847,7 +856,7 @@ function drawPart(p, frame){
   } else if (p.k === 'muzzle'){
     const r = T * (0.12 + 0.22 * k);
     ctx.save(); ctx.globalCompositeOperation = 'lighter'; ctx.globalAlpha = 1 - k;
-    ctx.fillStyle = p.enemy ? '#ff7aa8' : '#9fd8ff'; ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y) - T * HAND_H, r, 0, 7); ctx.fill(); ctx.restore();
+    ctx.fillStyle = p.enemy ? '#ff7aa8' : '#9fd8ff'; ctx.beginPath(); ctx.arc(sx(p.x), sy(p.y) - T * p.h, r, 0, 7); ctx.fill(); ctx.restore();
   }
 }
 
